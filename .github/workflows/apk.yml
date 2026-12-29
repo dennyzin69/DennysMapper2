@@ -1,0 +1,2341 @@
+name: APK de teste
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.3"
+      - name: Criar os arquivos do projeto
+        shell: bash
+        run: |
+          mkdir -p 'DennysMapper/'
+          cat > 'DennysMapper/.gitignore' <<'FIM_ARQ'
+          .gradle/
+          build/
+          local.properties
+          keystore.properties
+          *.jks
+          *.keystore
+          .idea/
+          *.iml
+          .kotlin/
+          FIM_ARQ
+          mkdir -p 'DennysMapper/'
+          cat > 'DennysMapper/README.md' <<'FIM_ARQ'
+          # Dennys Mapper
+
+          Planejamento de mapeamento aéreo para Android, offline, com foco agrícola. Versão 0.1.0 (Etapa 1).
+
+          > Esta versão **não se conecta ao drone**. Ela importa a área, calcula a missão e exporta a rota.
+
+          ## Gerar o APK
+
+          **Android Studio** (computador): abra a pasta, espere sincronizar e use *Build > Build APK(s)*.
+
+          **GitHub** (sem instalar nada): envie o projeto para um repositório. A ação "APK de teste" roda os testes
+          e deixa o arquivo `dennys-mapper-debug` na aba *Actions*.
+
+          **Linha de comando** (JDK 17 e Android SDK 35): `./gradlew test :app:assembleDebug`
+
+          Release: crie `keystore.properties` (campos em `app/build.gradle.kts`) e rode `./gradlew :app:assembleRelease`.
+          Sem ele, o APK de release sai sem assinatura e não instala.
+
+          ## Usar
+
+          1. **Importar área**: KML, KMZ, GeoJSON ou Shapefile em `.zip` (com `.prj`). GPX também abre, mas não contém polígonos.
+          2. Ajuste altura, velocidade, sobreposição, margem e direção. O cálculo é refeito na hora.
+          3. **Exportar rota**: KML com o talhão e as linhas de voo.
+
+          ## Documentação
+
+          - `docs/ANALISE_TECNICA.md`: compatibilidade do Mini 3, riscos e plano.
+          - `docs/ARQUITETURA.md`: módulos, regras e situação de cada etapa.
+          FIM_ARQ
+          mkdir -p 'DennysMapper/'
+          cat > 'DennysMapper/build.gradle.kts' <<'FIM_ARQ'
+          plugins {
+              alias(libs.plugins.android.application) apply false
+              alias(libs.plugins.kotlin.android) apply false
+              alias(libs.plugins.kotlin.jvm) apply false
+              alias(libs.plugins.kotlin.compose) apply false
+          }
+          FIM_ARQ
+          mkdir -p 'DennysMapper/'
+          cat > 'DennysMapper/gradle.properties' <<'FIM_ARQ'
+          org.gradle.jvmargs=-Xmx2g -Dfile.encoding=UTF-8
+          org.gradle.parallel=true
+          org.gradle.caching=true
+          android.useAndroidX=true
+          android.nonTransitiveRClass=true
+          kotlin.code.style=official
+          FIM_ARQ
+          mkdir -p 'DennysMapper/'
+          cat > 'DennysMapper/settings.gradle.kts' <<'FIM_ARQ'
+          pluginManagement {
+              repositories { google(); mavenCentral(); gradlePluginPortal() }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories { google(); mavenCentral() }
+          }
+          rootProject.name = "DennysMapper"
+
+          include(":core:geo", ":core:planner", ":core:gis-io", ":core:drone-api", ":app")
+          // Próximas etapas (ver docs/ARQUITETURA.md): :feature:map, :data:db, :drone:dji
+          FIM_ARQ
+          mkdir -p 'DennysMapper/app'
+          cat > 'DennysMapper/app/build.gradle.kts' <<'FIM_ARQ'
+          import java.util.Properties
+
+          plugins {
+              alias(libs.plugins.android.application)
+              alias(libs.plugins.kotlin.android)
+              alias(libs.plugins.kotlin.compose)
+          }
+
+          // Assinatura do release: crie keystore.properties (não versionado) com
+          // storeFile, storePassword, keyAlias e keyPassword.
+          val signing = Properties().apply {
+              rootProject.file("keystore.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+          }
+
+          android {
+              namespace = "br.com.dennysmapper.app"
+              compileSdk = 35
+
+              defaultConfig {
+                  applicationId = "br.com.dennysmapper"
+                  // API 28: o leitor de Shapefile usa métodos de ByteBuffer ausentes antes dela.
+                  minSdk = 28
+                  targetSdk = 35
+                  versionCode = 1
+                  versionName = "0.1.0"
+              }
+              if (signing.isNotEmpty()) signingConfigs.create("release") {
+                  storeFile = rootProject.file(signing.getProperty("storeFile"))
+                  storePassword = signing.getProperty("storePassword")
+                  keyAlias = signing.getProperty("keyAlias")
+                  keyPassword = signing.getProperty("keyPassword")
+              }
+              buildTypes {
+                  release { signingConfigs.findByName("release")?.let { signingConfig = it } }
+              }
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions { jvmTarget = "17" }
+              buildFeatures { compose = true }
+          }
+
+          dependencies {
+              implementation(project(":core:planner"))
+              implementation(project(":core:gis-io"))
+              implementation(platform(libs.compose.bom))
+              implementation(libs.compose.ui)
+              implementation(libs.compose.foundation)
+              implementation(libs.coroutines.android)
+              implementation(libs.compose.material3)
+              implementation(libs.activity.compose)
+              implementation(libs.lifecycle.viewmodel.compose)
+          }
+          FIM_ARQ
+          mkdir -p 'DennysMapper/app/src/main'
+          cat > 'DennysMapper/app/src/main/AndroidManifest.xml' <<'FIM_ARQ'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <application
+                  android:allowBackup="true"
+                  android:icon="@mipmap/ic_launcher"
+                  android:label="@string/app_name"
+                  android:theme="@android:style/Theme.Material.NoActionBar">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:windowSoftInputMode="adjustResize">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          FIM_ARQ
+          mkdir -p 'DennysMapper/app/src/main/kotlin/br/com/dennysmapper/app'
+          cat > 'DennysMapper/app/src/main/kotlin/br/com/dennysmapper/app/MainActivity.kt' <<'FIM_ARQ'
+          package br.com.dennysmapper.app
+
+          import android.os.Bundle
+          import androidx.activity.ComponentActivity
+          import androidx.activity.compose.rememberLauncherForActivityResult
+          import androidx.activity.compose.setContent
+          import androidx.activity.enableEdgeToEdge
+          import androidx.activity.result.contract.ActivityResultContracts
+          import androidx.compose.foundation.Canvas
+          import androidx.compose.foundation.background
+          import androidx.compose.foundation.horizontalScroll
+          import androidx.compose.foundation.layout.*
+          import androidx.compose.foundation.rememberScrollState
+          import androidx.compose.foundation.text.KeyboardOptions
+          import androidx.compose.foundation.verticalScroll
+          import androidx.compose.material3.*
+          import androidx.compose.runtime.Composable
+          import androidx.compose.runtime.collectAsState
+          import androidx.compose.runtime.getValue
+          import androidx.compose.runtime.remember
+          import androidx.compose.ui.Alignment
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.geometry.Offset
+          import androidx.compose.ui.graphics.Color
+          import androidx.compose.ui.graphics.Path
+          import androidx.compose.ui.graphics.drawscope.Stroke
+          import androidx.compose.ui.text.font.FontFamily
+          import androidx.compose.ui.text.input.KeyboardType
+          import androidx.compose.ui.unit.dp
+          import androidx.lifecycle.viewmodel.compose.viewModel
+          import br.com.dennysmapper.geo.GeoPoint
+          import br.com.dennysmapper.geo.LocalFrame
+          import br.com.dennysmapper.planner.SurveyPlan
+          import java.util.Locale
+          import kotlin.math.max
+          import kotlin.math.min
+
+          private val Ground = Color(0xFF0F1614)
+          private val Boundary = Color(0xFFF2B84B)
+          private val Route = Color(0xFF5BD6A8)
+          private val Colors = darkColorScheme(
+              primary = Route, onPrimary = Ground, secondary = Boundary, onSecondary = Ground,
+              background = Ground, surface = Color(0xFF17211E), onBackground = Color(0xFFE6EDEA), onSurface = Color(0xFFE6EDEA),
+          )
+          private val PtBr: Locale = Locale.forLanguageTag("pt-BR")
+          private fun n(v: Double, digits: Int = 1) = "%,.${digits}f".format(PtBr, v)
+
+          class MainActivity : ComponentActivity() {
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  enableEdgeToEdge()
+                  setContent { MaterialTheme(colorScheme = Colors) { Surface(Modifier.fillMaxSize()) { PlannerScreen() } } }
+              }
+          }
+
+          @Composable
+          private fun PlannerScreen(vm: PlannerViewModel = viewModel()) {
+              val s by vm.state.collectAsState()
+              val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importFile(it) } }
+              val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.google-earth.kml+xml")) { uri -> uri?.let { vm.export(it) } }
+
+              Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+                  PlanView(s, Modifier.fillMaxWidth().weight(0.42f))
+                  Column(
+                      Modifier.weight(0.58f).verticalScroll(rememberScrollState()).padding(16.dp),
+                      verticalArrangement = Arrangement.spacedBy(12.dp),
+                  ) {
+                      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                          Button(onClick = { open.launch(arrayOf("*/*")) }) { Text("Importar área") }
+                          OutlinedButton(onClick = { save.launch("rota.kml") }, enabled = s.plan != null) { Text("Exportar rota") }
+                      }
+                      s.message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                      if (s.areas.size > 1) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                          // Limite para não travar com arquivos de milhares de talhões; a biblioteca da Etapa 8 terá busca.
+                          s.areas.take(100).forEachIndexed { i, a -> FilterChip(selected = i == s.selected, onClick = { vm.select(i) }, label = { Text(a.name) }) }
+                      }
+                      s.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                      s.plan?.let { Results(it) }
+                      Fields(s.form, vm::edit)
+                  }
+              }
+          }
+
+          @Composable
+          private fun Fields(f: Form, edit: (Form) -> Unit) {
+              @Composable
+              fun RowScope.Field(label: String, value: String, change: (String) -> Unit) = OutlinedTextField(
+                  value = value, onValueChange = change, label = { Text(label) }, singleLine = true, modifier = Modifier.weight(1f),
+                  keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+              )
+              Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                  Field("Altura (m)", f.height) { edit(f.copy(height = it)) }
+                  Field("Velocidade (m/s)", f.speed) { edit(f.copy(speed = it)) }
+              }
+              Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                  Field("Frontal (%)", f.frontal) { edit(f.copy(frontal = it)) }
+                  Field("Lateral (%)", f.side) { edit(f.copy(side = it)) }
+              }
+              Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                  Field("Margem (m)", f.margin) { edit(f.copy(margin = it)) }
+                  Field("Direção (°), vazio = auto", f.azimuth) { edit(f.copy(azimuth = it)) }
+              }
+              Toggle("Inverter sentido", f.reverse) { edit(f.copy(reverse = it)) }
+              Toggle("JPEG + RAW (intervalo mínimo de 5 s)", f.raw) { edit(f.copy(raw = it)) }
+          }
+
+          @Composable
+          private fun Toggle(label: String, on: Boolean, change: (Boolean) -> Unit) =
+              Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                  Text(label, Modifier.weight(1f))
+                  Switch(checked = on, onCheckedChange = change)
+              }
+
+          @Composable
+          private fun Results(p: SurveyPlan) {
+              val rows = listOf(
+                  "Área" to "${n(p.areaHa, 2)} ha", "GSD" to "${n(p.geometry.gsdCm, 2)} cm/px",
+                  "Linhas" to "${p.lineCount}", "Fotos (estimativa)" to "${p.photoCount}",
+                  "Distância" to "${n(p.distanceM / 1000, 2)} km", "Tempo (estimativa)" to "${n(p.estimatedTimeS / 60, 0)} min",
+                  "Entre fotos" to "${n(p.geometry.photoSpacingM)} m · ${n(p.photoIntervalS)} s", "Entre linhas" to "${n(p.lineSpacingM)} m",
+                  "Direção" to "${n(p.azimuthDeg, 0)}°", "Baterias (estimativa)" to "${p.estimatedBatteries}",
+              )
+              rows.chunked(2).forEach { pair ->
+                  Row(Modifier.fillMaxWidth()) {
+                      pair.forEach { (k, v) ->
+                          Column(Modifier.weight(1f)) {
+                              Text(k, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                              Text(v, style = MaterialTheme.typography.titleMedium, fontFamily = FontFamily.Monospace)
+                          }
+                      }
+                  }
+              }
+              p.warnings.forEach { Text(it, color = Boundary, style = MaterialTheme.typography.bodySmall) }
+          }
+
+          /** Croqui em escala, norte para cima. O mapa com imagens de satélite entra na Etapa 3. */
+          @Composable
+          private fun PlanView(s: UiState, modifier: Modifier) {
+              val area = s.area
+              if (area == null) {
+                  Box(modifier.background(Ground), contentAlignment = Alignment.Center) {
+                      Text("Importe um talhão em KML, KMZ, GeoJSON\nou Shapefile (.zip) para gerar a rota.", Modifier.padding(24.dp))
+                  }
+                  return
+              }
+              val frame = remember(area) { LocalFrame.around(area.polygon.outer) }
+              Canvas(modifier.background(Ground)) {
+                  val pts = area.polygon.outer.map(frame::toLocal)
+                  val minX = pts.minOf { it.x }; val maxX = pts.maxOf { it.x }
+                  val minY = pts.minOf { it.y }; val maxY = pts.maxOf { it.y }
+                  val pad = 24.dp.toPx()
+                  val k = min((size.width - 2 * pad) / max(maxX - minX, 1.0), (size.height - 2 * pad) / max(maxY - minY, 1.0))
+                  fun at(p: GeoPoint): Offset {
+                      val v = frame.toLocal(p)
+                      return Offset((size.width / 2 + (v.x - (minX + maxX) / 2) * k).toFloat(), (size.height / 2 - (v.y - (minY + maxY) / 2) * k).toFloat())
+                  }
+                  fun trace(ps: List<GeoPoint>, close: Boolean) = Path().apply {
+                      ps.forEachIndexed { i, p -> at(p).let { if (i == 0) moveTo(it.x, it.y) else lineTo(it.x, it.y) } }
+                      if (close) close()
+                  }
+                  area.polygon.rings.forEach { drawPath(trace(it, true), Boundary, style = Stroke(2.dp.toPx())) }
+                  s.plan?.blocks?.forEach { b ->
+                      drawPath(trace(b.waypoints.map { it.point }, false), Route, style = Stroke(1.5.dp.toPx()))
+                      drawCircle(Route, 5.dp.toPx(), at(b.waypoints.first().point))
+                  }
+              }
+          }
+          FIM_ARQ
+          mkdir -p 'DennysMapper/app/src/main/kotlin/br/com/dennysmapper/app'
+          cat > 'DennysMapper/app/src/main/kotlin/br/com/dennysmapper/app/PlannerViewModel.kt' <<'FIM_ARQ'
+          package br.com.dennysmapper.app
+
+          import android.app.Application
+          import android.net.Uri
+          import android.provider.OpenableColumns
+          import androidx.lifecycle.AndroidViewModel
+          import androidx.lifecycle.viewModelScope
+          import br.com.dennysmapper.geo.GeoPolygon
+          import br.com.dennysmapper.gis.Feature
+          import br.com.dennysmapper.gis.Geometry
+          import br.com.dennysmapper.gis.Gis
+          import br.com.dennysmapper.gis.GisFormat
+          import br.com.dennysmapper.planner.CameraProfile
+          import br.com.dennysmapper.planner.SurveyParams
+          import br.com.dennysmapper.planner.SurveyPlan
+          import br.com.dennysmapper.planner.SurveyPlanner
+          import kotlinx.coroutines.Dispatchers
+          import kotlinx.coroutines.Job
+          import kotlinx.coroutines.flow.MutableStateFlow
+          import kotlinx.coroutines.flow.asStateFlow
+          import kotlinx.coroutines.flow.update
+          import kotlinx.coroutines.launch
+          import kotlinx.coroutines.withContext
+
+          data class Area(val name: String, val polygon: GeoPolygon)
+
+          /** Campos como texto, para aceitar vírgula decimal e valores ainda incompletos. */
+          data class Form(
+              val height: String = "100",
+              val speed: String = "8",
+              val frontal: String = "75",
+              val side: String = "70",
+              val margin: String = "5",
+              val azimuth: String = "",
+              val raw: Boolean = false,
+              val reverse: Boolean = false,
+          ) {
+              private fun num(s: String, label: String) =
+                  s.trim().replace(',', '.').toDoubleOrNull() ?: throw IllegalArgumentException("Preencha o campo $label")
+
+              fun toParams() = SurveyParams(
+                  camera = if (raw) CameraProfile.MINI3_12MP_RAW else CameraProfile.MINI3_12MP,
+                  heightM = num(height, "Altura"),
+                  speedMs = num(speed, "Velocidade"),
+                  frontalOverlap = num(frontal, "Frontal") / 100,
+                  sideOverlap = num(side, "Lateral") / 100,
+                  marginM = num(margin, "Margem"),
+                  azimuthDeg = if (azimuth.isBlank()) null else num(azimuth, "Direção"),
+                  reverse = reverse,
+              )
+          }
+
+          data class UiState(
+              val areas: List<Area> = emptyList(),
+              val selected: Int = 0,
+              val form: Form = Form(),
+              val plan: SurveyPlan? = null,
+              val error: String? = null,
+              val message: String? = null,
+          ) {
+              val area: Area? get() = areas.getOrNull(selected)
+          }
+
+          class PlannerViewModel(app: Application) : AndroidViewModel(app) {
+              private val _state = MutableStateFlow(UiState())
+              val state = _state.asStateFlow()
+              private var job: Job? = null
+
+              fun edit(form: Form) { _state.update { it.copy(form = form, message = null) }; replan() }
+              fun select(index: Int) { _state.update { it.copy(selected = index, message = null) }; replan() }
+
+              fun importFile(uri: Uri) = viewModelScope.launch {
+                  try {
+                      val (areas, warnings) = withContext(Dispatchers.IO) {
+                          val cr = getApplication<Application>().contentResolver
+                          val name = cr.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                              ?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: uri.lastPathSegment.orEmpty()
+                          val data = cr.openInputStream(uri)?.use { Gis.read(Gis.formatOf(name), it) } ?: error("Não foi possível abrir o arquivo")
+                          val list = data.features.flatMap { f ->
+                              f.geometry.flatten().filterIsInstance<Geometry.Polygon>().map { (f.name ?: "Área") to it.polygon }
+                          }.mapIndexed { i, (n, p) -> Area("${i + 1}. $n", p) }
+                          require(list.isNotEmpty()) { "O arquivo não contém polígonos" }
+                          list to data.warnings
+                      }
+                      _state.update {
+                          it.copy(areas = areas, selected = 0, error = null, message = (listOf("${areas.size} área(s) importada(s)") + warnings).joinToString("\n"))
+                      }
+                      replan()
+                  } catch (e: Exception) {
+                      _state.update { it.copy(message = "Importação falhou: ${e.message}") }
+                  }
+              }
+
+              fun export(uri: Uri) {
+                  val s = _state.value
+                  val area = s.area ?: return
+                  val plan = s.plan ?: return
+                  viewModelScope.launch {
+                      val result = runCatching {
+                          withContext(Dispatchers.IO) {
+                              val features = listOf(Feature(Geometry.Polygon(area.polygon), area.name)) + plan.blocks.mapIndexed { i, b ->
+                                  Feature(
+                                      Geometry.Line(b.waypoints.map { it.point }), "Rota ${i + 1}",
+                                      mapOf("fotos" to b.photos.size, "gsd_cm" to plan.geometry.gsdCm, "azimute" to plan.azimuthDeg),
+                                  )
+                              }
+                              val out = getApplication<Application>().contentResolver.openOutputStream(uri, "wt") ?: error("Destino indisponível")
+                              out.use { it.write(Gis.write(GisFormat.KML, features, area.name).bytes) }
+                          }
+                      }
+                      _state.update { it.copy(message = result.fold({ "Rota exportada em KML" }, { e -> "Exportação falhou: ${e.message}" })) }
+                  }
+              }
+
+              private fun replan() {
+                  job?.cancel()
+                  val s = _state.value
+                  val area = s.area ?: return
+                  job = viewModelScope.launch {
+                      val result = withContext(Dispatchers.Default) { runCatching { SurveyPlanner.plan(area.polygon, s.form.toParams()) } }
+                      _state.update { it.copy(plan = result.getOrNull(), error = result.exceptionOrNull()?.message) }
+                  }
+              }
+          }
+          FIM_ARQ
+          mkdir -p 'DennysMapper/app/src/main/res/drawable'
+          cat > 'DennysMapper/app/src/main/res/drawable/ic_foreground.xml' <<'FIM_ARQ'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+              <path android:strokeColor="#F2B84B" android:strokeWidth="3" android:pathData="M34,38 L70,32 L76,70 L40,76 Z" />
+              <path android:strokeColor="#5BD6A8" android:strokeWidth="3" android:strokeLineCap="round" android:strokeLineJoin="round"
+                  android:pathData="M42,68 L44,42 L52,41 L52,67 L60,66 L58,40 L66,39 L69,64" />
+          </vector>
+          FIM_ARQ
+          mkdir -p 'DennysMapper/app/src/main/res/mipmap-anydpi'
+          cat > 'DennysMapper/app/src/main/res/mipmap-anydpi/ic_launcher.xml' <<'FIM_ARQ'
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/icon_bg" />
+              <foreground android:drawable="@drawable/ic_foreground" />
+          </adaptive-icon>
+          FIM_ARQ
+          mkdir -p 'DennysMapper/app/src/main/res/values'
+          cat > 'DennysMapper/app/src/main/res/values/strings.xml' <<'FIM_ARQ'
+          <resources><string name="app_name">Dennys Mapper</string><color name="icon_bg">#0F1614</color></resources>
+          FIM_ARQ
+          mkdir -p 'DennysMapper/core/drone-api'
+          cat > 'DennysMapper/core/drone-api/build.gradle.kts' <<'FIM_ARQ'
+          plugins { alias(libs.plugins.kotlin.jvm) }
+
+          java {
+              sourceCompatibility = JavaVersion.VERSION_17
+              targetCompatibility = JavaVersion.VERSION_17
+          }
+          kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
+
+          dependencies {
+              testImplementation(libs.junit)
+          }
+          FIM_ARQ
+          mkdir -p 'DennysMapper/core/drone-api/src/main/kotlin/br/com/dennysmapper/drone'
+          cat > 'DennysMapper/core/drone-api/src/main/kotlin/br/com/dennysmapper/drone/Drone.kt' <<'FIM_ARQ'
+          package br.com.dennysmapper.drone
+
+          /** O que a documentação da DJI afirma sobre cada função. Nada aqui substitui o teste com o equipamento. */
+          enum class Support { DOCUMENTED, NOT_SUPPORTED, NEEDS_HARDWARE_TEST }
+
+          data class DroneProfile(
+              val model: String,
+              val controllers: Set<String>,
+              val nativeWaypoints: Support,
+              val virtualStick: Support,
+              val intervalPhoto: Support,
+              val simulator: Support,
+          ) {
+              companion object {
+                  /** MSDK V5 (5.21.0). A DJI só lista o RC-N1; o DJI RC (com tela) não é aceito. */
+                  val DJI_MINI_3 = DroneProfile(
+                      "DJI Mini 3", setOf("RC-N1"),
+                      nativeWaypoints = Support.NOT_SUPPORTED,
+                      virtualStick = Support.DOCUMENTED,
+                      intervalPhoto = Support.NEEDS_HARDWARE_TEST,
+                      simulator = Support.NEEDS_HARDWARE_TEST,
+                  )
+              }
+          }
+
+          /** null = informação não recebida, tratada sempre como condição insegura. */
+          data class Telemetry(
+              val connected: Boolean,
+              val lat: Double? = null,
+              val lon: Double? = null,
+              val heightM: Double? = null,
+              val satellites: Int? = null,
+              val batteryPercent: Int? = null,
+              val homePointSet: Boolean? = null,
+              val ageMs: Long = 0,
+          )
+
+          data class SafetyLimits(
+              val maxHeightM: Double = 120.0,
+              val maxDistanceM: Double = 500.0,
+              val minSatellites: Int = 10,
+              val minBatteryToStart: Int = 50,
+              val minBatteryInFlight: Int = 30,
+              val maxTelemetryAgeMs: Long = 1500,
+          )
+
+          /** Resumo da missão usado na verificação. [farthestFromHomeM] é o ponto mais distante da decolagem. */
+          data class MissionEnvelope(val heightM: Double, val farthestFromHomeM: Double)
+
+          enum class Blocker(val message: String) {
+              DISCONNECTED("Drone desconectado"),
+              STALE_TELEMETRY("Telemetria atrasada"),
+              NO_POSITION("Posição do drone desconhecida"),
+              WEAK_GNSS("Satélites insuficientes ou desconhecidos"),
+              NO_HOME("Ponto de retorno não confirmado"),
+              LOW_BATTERY("Bateria baixa ou desconhecida"),
+              TOO_HIGH("Altura acima do limite"),
+              TOO_FAR("Distância acima do limite"),
+              NOT_CONFIRMED("Falta a confirmação do piloto"),
+          }
+
+          /** Regras puras, sem dependência da SDK, para poderem ser testadas antes de qualquer voo. */
+          object SafetyGate {
+              fun beforeStart(t: Telemetry, m: MissionEnvelope, l: SafetyLimits, pilotConfirmed: Boolean): Set<Blocker> {
+                  val b = common(t, l, l.minBatteryToStart)
+                  if (!(m.heightM <= l.maxHeightM)) b += Blocker.TOO_HIGH
+                  if (!(m.farthestFromHomeM <= l.maxDistanceM)) b += Blocker.TOO_FAR
+                  if (!pilotConfirmed) b += Blocker.NOT_CONFIRMED
+                  return b
+              }
+
+              /** Qualquer item devolvido deve pausar a automação e entregar o comando ao piloto. */
+              fun inFlight(t: Telemetry, distanceFromHomeM: Double?, l: SafetyLimits): Set<Blocker> {
+                  val b = common(t, l, l.minBatteryInFlight)
+                  if (t.heightM == null || !(t.heightM <= l.maxHeightM)) b += Blocker.TOO_HIGH
+                  if (distanceFromHomeM == null || !(distanceFromHomeM <= l.maxDistanceM)) b += Blocker.TOO_FAR
+                  return b
+              }
+
+              private fun common(t: Telemetry, l: SafetyLimits, minBattery: Int): MutableSet<Blocker> {
+                  val b = linkedSetOf<Blocker>()
+                  if (!t.connected) b += Blocker.DISCONNECTED
+                  if (t.ageMs > l.maxTelemetryAgeMs) b += Blocker.STALE_TELEMETRY
+                  if (t.lat == null || t.lon == null || (t.lat == 0.0 && t.lon == 0.0)) b += Blocker.NO_POSITION
+                  if ((t.satellites ?: 0) < l.minSatellites) b += Blocker.WEAK_GNSS
+                  if (t.homePointSet != true) b += Blocker.NO_HOME
+                  if ((t.batteryPercent ?: 0) < minBattery) b += Blocker.LOW_BATTERY
+                  return b
+              }
+          }
+          FIM_ARQ
+          mkdir -p 'DennysMapper/core/drone-api/src/test/kotlin/br/com/dennysmapper/drone'
+          cat > 'DennysMapper/core/drone-api/src/test/kotlin/br/com/dennysmapper/drone/SafetyGateTest.kt' <<'FIM_ARQ'
+          package br.com.dennysmapper.drone
+
+          import org.junit.Assert.*
+          import org.junit.Test
+
+          class SafetyGateTest {
+              private val ok = Telemetry(true, -15.8, -47.9, 80.0, 14, 90, true, 100)
+              private val m = MissionEnvelope(100.0, 300.0)
+              private val l = SafetyLimits()
+
+              @Test fun liberaSomenteComTudoCerto() = assertEquals(emptySet<Blocker>(), SafetyGate.beforeStart(ok, m, l, true))
+              @Test fun nuncaIniciaSemConfirmacao() = assertEquals(setOf(Blocker.NOT_CONFIRMED), SafetyGate.beforeStart(ok, m, l, false))
+              @Test fun dadoAusenteBloqueia() = assertEquals(
+                  setOf(Blocker.NO_POSITION, Blocker.WEAK_GNSS, Blocker.NO_HOME, Blocker.LOW_BATTERY), SafetyGate.beforeStart(Telemetry(true), m, l, true))
+              @Test fun limites() {
+                  assertEquals(setOf(Blocker.TOO_HIGH, Blocker.TOO_FAR), SafetyGate.beforeStart(ok, MissionEnvelope(121.0, 501.0), l, true))
+                  assertEquals(setOf(Blocker.TOO_HIGH, Blocker.TOO_FAR), SafetyGate.beforeStart(ok, MissionEnvelope(Double.NaN, Double.NaN), l, true))
+              }
+              @Test fun emVoo() {
+                  assertEquals(emptySet<Blocker>(), SafetyGate.inFlight(ok.copy(batteryPercent = 30), 100.0, l))
+                  assertEquals(setOf(Blocker.LOW_BATTERY), SafetyGate.inFlight(ok.copy(batteryPercent = 29), 100.0, l))
+                  assertEquals(setOf(Blocker.DISCONNECTED, Blocker.STALE_TELEMETRY), SafetyGate.inFlight(ok.copy(connected = false, ageMs = 2000), 100.0, l))
+                  assertEquals(setOf(Blocker.TOO_FAR), SafetyGate.inFlight(ok, null, l))
+              }
+          }
+          FIM_ARQ
+          mkdir -p 'DennysMapper/core/geo'
+          cat > 'DennysMapper/core/geo/build.gradle.kts' <<'FIM_ARQ'
+          plugins { alias(libs.plugins.kotlin.jvm) }
+
+          java {
+              sourceCompatibility = JavaVersion.VERSION_17
+              targetCompatibility = JavaVersion.VERSION_17
+          }
+          kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
+
+          dependencies {
+              testImplementation(libs.junit)
+          }
+          FIM_ARQ
+          mkdir -p 'DennysMapper/core/geo/src/main/kotlin/br/com/dennysmapper/geo'
+          cat > 'DennysMapper/core/geo/src/main/kotlin/br/com/dennysmapper/geo/Crs.kt' <<'FIM_ARQ'
+          package br.com.dennysmapper.geo
+
+          import kotlin.math.*
+
+          data class Ellipsoid(val a: Double, val invF: Double) {
+              companion object {
+                  val WGS84 = Ellipsoid(6378137.0, 298.257223563)
+                  val GRS80 = Ellipsoid(6378137.0, 298.257222101)
+              }
+          }
+
+          /** Transversa de Mercator pela série de Krüger (4ª ordem): erro submilimétrico dentro de um fuso UTM. */
+          class TransverseMercator(
+              private val lon0: Double,
+              lat0: Double = 0.0,
+              private val k0: Double = 1.0,
+              private val falseEasting: Double = 0.0,
+              private val falseNorthing: Double = 0.0,
+              ell: Ellipsoid = Ellipsoid.WGS84,
+          ) {
+              private val f = 1 / ell.invF
+              private val e = sqrt(f * (2 - f))
+              private val e2 = e * e
+              private val n = f / (2 - f)
+              private val bigA = ell.a / (1 + n) * (1 + n.pow(2) / 4 + n.pow(4) / 64)
+              private val alpha = doubleArrayOf(
+                  n / 2 - 2 * n.pow(2) / 3 + 5 * n.pow(3) / 16 + 41 * n.pow(4) / 180,
+                  13 * n.pow(2) / 48 - 3 * n.pow(3) / 5 + 557 * n.pow(4) / 1440,
+                  61 * n.pow(3) / 240 - 103 * n.pow(4) / 140,
+                  49561 * n.pow(4) / 161280,
+              )
+              private val beta = doubleArrayOf(
+                  n / 2 - 2 * n.pow(2) / 3 + 37 * n.pow(3) / 96 - n.pow(4) / 360,
+                  n.pow(2) / 48 + n.pow(3) / 15 - 437 * n.pow(4) / 1440,
+                  17 * n.pow(3) / 480 - 37 * n.pow(4) / 840,
+                  4397 * n.pow(4) / 161280,
+              )
+              private val xi0 = raw(lat0, lon0).y
+
+              private fun raw(lat: Double, lon: Double): Vec2 {
+                  val s = sin(lat * DEG)
+                  val t = sinh(atanh(s) - e * atanh(e * s))
+                  val l = (lon - lon0) * DEG
+                  val xiP = atan2(t, cos(l))
+                  val etaP = atanh(sin(l) / sqrt(1 + t * t))
+                  var xi = xiP
+                  var eta = etaP
+                  for (j in 1..4) {
+                      xi += alpha[j - 1] * sin(2 * j * xiP) * cosh(2 * j * etaP)
+                      eta += alpha[j - 1] * cos(2 * j * xiP) * sinh(2 * j * etaP)
+                  }
+                  return Vec2(eta, xi)
+              }
+
+              fun forward(lat: Double, lon: Double): Vec2 {
+                  require(abs(lon - lon0) < 45) { "Ponto distante demais do meridiano central" }
+                  val r = raw(lat, lon)
+                  return Vec2(falseEasting + k0 * bigA * r.x, falseNorthing + k0 * bigA * (r.y - xi0))
+              }
+
+              fun inverse(v: Vec2): GeoPoint {
+                  val xi = (v.y - falseNorthing) / (k0 * bigA) + xi0
+                  val eta = (v.x - falseEasting) / (k0 * bigA)
+                  var xiP = xi
+                  var etaP = eta
+                  for (j in 1..4) {
+                      xiP -= beta[j - 1] * sin(2 * j * xi) * cosh(2 * j * eta)
+                      etaP -= beta[j - 1] * cos(2 * j * xi) * sinh(2 * j * eta)
+                  }
+                  val tauP = sin(xiP) / hypot(sinh(etaP), cos(xiP))
+                  // Newton (Karney 2011): latitude conforme -> geodésica
+                  var tau = tauP / (1 - e2)
+                  repeat(6) {
+                      val s = sinh(e * atanh(e * tau / sqrt(1 + tau * tau)))
+                      val ti = tau * sqrt(1 + s * s) - s * sqrt(1 + tau * tau)
+                      tau += (tauP - ti) / sqrt(1 + ti * ti) * (1 + (1 - e2) * tau * tau) / ((1 - e2) * sqrt(1 + tau * tau))
+                  }
+                  return GeoPoint(atan(tau) / DEG, lon0 + atan2(sinh(etaP), cos(xiP)) / DEG)
+              }
+          }
+
+          class UnsupportedCrsException(message: String) : Exception(message)
+
+          /**
+           * Sistema de referência de um arquivo. Só entram datums compatíveis com WGS84
+           * (WGS84 e SIRGAS 2000, que coincidem em nível centimétrico). SAD69, Córrego Alegre
+           * etc. exigem transformação de datum e são RECUSADOS, para nunca deslocar um talhão em silêncio.
+           */
+          class Crs private constructor(val name: String, val epsg: Int?, private val tm: TransverseMercator?) {
+              val isGeographic get() = tm == null
+
+              fun toWgs84(x: Double, y: Double): GeoPoint = tm?.inverse(Vec2(x, y)) ?: GeoPoint(y, x)
+              fun fromWgs84(p: GeoPoint): Vec2 = tm?.forward(p.lat, p.lon) ?: Vec2(p.lon, p.lat)
+              override fun toString() = name
+
+              companion object {
+                  val WGS84 = Crs("WGS 84", 4326, null)
+                  val SIRGAS2000 = Crs("SIRGAS 2000", 4674, null)
+
+                  fun utm(zone: Int, south: Boolean, sirgas: Boolean = false): Crs {
+                      require(zone in 1..60) { "Fuso UTM inválido: $zone" }
+                      val epsg = when {
+                          !sirgas -> (if (south) 32700 else 32600) + zone
+                          south && zone in 17..25 -> 31960 + zone
+                          !south && zone in 11..22 -> 31954 + zone
+                          else -> null
+                      }
+                      val ell = if (sirgas) Ellipsoid.GRS80 else Ellipsoid.WGS84
+                      return Crs(
+                          "${if (sirgas) "SIRGAS 2000" else "WGS 84"} / UTM $zone${if (south) "S" else "N"}", epsg,
+                          TransverseMercator(zone * 6.0 - 183, 0.0, 0.9996, 500_000.0, if (south) 10_000_000.0 else 0.0, ell),
+                      )
+                  }
+
+                  fun utmFor(p: GeoPoint, sirgas: Boolean = false) =
+                      utm((floor((p.lon + 180) / 6).toInt() + 1).coerceAtMost(60), p.lat < 0, sirgas)
+
+                  fun fromEpsg(code: Int): Crs = when (code) {
+                      4326 -> WGS84
+                      4674 -> SIRGAS2000
+                      in 32601..32660 -> utm(code - 32600, false)
+                      in 32701..32760 -> utm(code - 32700, true)
+                      in 31965..31976 -> utm(code - 31954, false, true)
+                      in 31977..31985 -> utm(code - 31960, true, true)
+                      else -> throw UnsupportedCrsException("EPSG:$code ainda não é suportado")
+                  }
+
+                  /** Interpreta o WKT de um arquivo .prj. */
+                  fun fromWkt(wkt: String): Crs {
+                      val datum = Regex("""DATUM\s*\[\s*"([^"]+)"""", RegexOption.IGNORE_CASE).find(wkt)?.groupValues?.get(1)
+                          ?: throw UnsupportedCrsException("Arquivo .prj sem DATUM reconhecível")
+                      val key = datum.uppercase().filter { it.isLetterOrDigit() }.removePrefix("D")
+                      val sirgas = key.startsWith("SIRGAS2000") || key.startsWith("SISTEMADEREFERENCIAGEOCENTRICOPARA")
+                      if (!sirgas && key !in setOf("WGS1984", "WGS84", "WORLDGEODETICSYSTEM1984"))
+                          throw UnsupportedCrsException("Datum \"$datum\" não suportado: converta para SIRGAS 2000 ou WGS84 no QGIS antes de importar")
+                      if (!wkt.trimStart().startsWith("PROJCS", true)) {
+                          if (!wkt.trimStart().startsWith("GEOGCS", true)) throw UnsupportedCrsException("Tipo de sistema não suportado no .prj")
+                          return if (sirgas) SIRGAS2000 else WGS84
+                      }
+                      val proj = Regex("""PROJECTION\s*\[\s*"([^"]+)"""", RegexOption.IGNORE_CASE).find(wkt)?.groupValues?.get(1)
+                      if (proj?.lowercase() !in setOf("transverse_mercator", "gauss_kruger"))
+                          throw UnsupportedCrsException("Projeção \"$proj\" ainda não é suportada")
+                      // A unidade linear é a última UNIT de nível superior; graus aparecem dentro do GEOGCS.
+                      val metre = Regex("""UNIT\s*\[\s*"(m|met[a-z]*)"\s*,\s*1(\.0*)?\s*[,\]]""", RegexOption.IGNORE_CASE).containsMatchIn(wkt)
+                      if (!metre) throw UnsupportedCrsException("Unidade linear do .prj não é metro")
+                      fun param(name: String, default: Double) =
+                          Regex("""PARAMETER\s*\[\s*"$name"\s*,\s*([-+0-9.eE]+)""", RegexOption.IGNORE_CASE)
+                              .find(wkt)?.groupValues?.get(1)?.toDouble() ?: default
+                      val title = Regex(""""([^"]+)"""").find(wkt)!!.groupValues[1]
+                      return Crs(
+                          title, null,
+                          TransverseMercator(
+                              param("central_meridian", 0.0), param("latitude_of_origin", 0.0), param("scale_factor", 1.0),
+                              param("false_easting", 0.0), param("false_northing", 0.0),
+                              if (sirgas) Ellipsoid.GRS80 else Ellipsoid.WGS84,
+                          ),
+                      )
+                  }
+
+                  const val WGS84_WKT =
+                      "GEOGCS[\"GCS_WGS_1984\",DATUM[\"D_WGS_1984\",SPHEROID[\"WGS_1984\",6378137.0,298.257223563]]," +
+                          "PRIMEM[\"Greenwich\",0.0],UNIT[\"Degree\",0.0174532925199433]]"
+              }
+          }
+          FIM_ARQ
+          mkdir -p 'DennysMapper/core/geo/src/main/kotlin/br/com/dennysmapper/geo'
+          cat > 'DennysMapper/core/geo/src/main/kotlin/br/com/dennysmapper/geo/Geo.kt' <<'FIM_ARQ'
+          package br.com.dennysmapper.geo
+
+          import kotlin.math.PI
+          import kotlin.math.abs
+          import kotlin.math.hypot
+
+          /** Coordenada geográfica WGS84 (EPSG:4326), em graus decimais. Altitude em metros, se houver. */
+          data class GeoPoint(val lat: Double, val lon: Double, val alt: Double? = null) {
+              init {
+                  require(lat.isFinite() && lat in -90.0..90.0) { "Latitude inválida: $lat" }
+                  require(lon.isFinite() && lon in -180.0..180.0) { "Longitude inválida: $lon" }
+              }
+
+              fun samePlace(o: GeoPoint) = lat == o.lat && lon == o.lon
+          }
+
+          /** Vetor/ponto plano, em metros. */
+          data class Vec2(val x: Double, val y: Double) {
+              operator fun plus(o: Vec2) = Vec2(x + o.x, y + o.y)
+              operator fun minus(o: Vec2) = Vec2(x - o.x, y - o.y)
+              operator fun times(k: Double) = Vec2(x * k, y * k)
+              fun dot(o: Vec2) = x * o.x + y * o.y
+              fun cross(o: Vec2) = x * o.y - y * o.x
+              fun distanceTo(o: Vec2) = hypot(x - o.x, y - o.y)
+          }
+
+          /**
+           * Polígono com furos opcionais. Os anéis são guardados "abertos":
+           * o último ponto não repete o primeiro.
+           */
+          class GeoPolygon(outer: List<GeoPoint>, holes: List<List<GeoPoint>> = emptyList()) {
+              val outer: List<GeoPoint> = open(outer)
+              val holes: List<List<GeoPoint>> = holes.map(::open)
+              val rings: List<List<GeoPoint>> get() = listOf(outer) + holes
+
+              private fun open(ring: List<GeoPoint>): List<GeoPoint> {
+                  val r = ArrayList<GeoPoint>()
+                  for (p in ring) if (r.isEmpty() || !r.last().samePlace(p)) r.add(p)
+                  while (r.size > 1 && r.first().samePlace(r.last())) r.removeAt(r.size - 1)
+                  require(r.size >= 3) { "Um anel de polígono precisa de ao menos 3 pontos distintos" }
+                  return r
+              }
+
+              override fun equals(other: Any?) = other is GeoPolygon && other.outer == outer && other.holes == holes
+              override fun hashCode() = 31 * outer.hashCode() + holes.hashCode()
+              override fun toString() = "GeoPolygon(outer=$outer, holes=$holes)"
+          }
+
+          /**
+           * Plano métrico local: Transversa de Mercator centrada na área (escala 1 no centro).
+           * Para áreas de até dezenas de km a distorção é desprezível frente ao erro do GNSS.
+           */
+          class LocalFrame(val origin: GeoPoint) {
+              private val tm = TransverseMercator(origin.lon, origin.lat)
+              fun toLocal(p: GeoPoint): Vec2 = tm.forward(p.lat, p.lon)
+              fun toGeo(v: Vec2, alt: Double? = null): GeoPoint = tm.inverse(v).copy(alt = alt)
+
+              companion object {
+                  fun around(points: List<GeoPoint>): LocalFrame {
+                      require(points.isNotEmpty()) { "Sem pontos para definir o plano local" }
+                      val minLon = points.minOf { it.lon }
+                      val maxLon = points.maxOf { it.lon }
+                      require(maxLon - minLon < 6.0) { "Área extensa demais (ou cruza o antimeridiano) para o plano local" }
+                      return LocalFrame(GeoPoint((points.minOf { it.lat } + points.maxOf { it.lat }) / 2, (minLon + maxLon) / 2))
+                  }
+              }
+          }
+
+          object Measure {
+              /** Área em m², descontando furos. */
+              fun areaM2(poly: GeoPolygon): Double {
+                  val f = LocalFrame.around(poly.outer)
+                  fun area(r: List<GeoPoint>) = abs(signedArea(r.map(f::toLocal)))
+                  return area(poly.outer) - poly.holes.sumOf(::area)
+              }
+
+              fun hectares(poly: GeoPolygon) = areaM2(poly) / 10_000.0
+
+              /** Perímetro do anel externo, em metros. */
+              fun perimeterM(poly: GeoPolygon) = lengthM(poly.outer + poly.outer.first())
+
+              fun lengthM(line: List<GeoPoint>) = line.zipWithNext { a, b -> distanceM(a, b) }.sum()
+
+              /** Distância horizontal, em metros. Adequada a distâncias de operação (até ~100 km). */
+              fun distanceM(a: GeoPoint, b: GeoPoint): Double {
+                  if (a.samePlace(b)) return 0.0
+                  val f = LocalFrame.around(listOf(a, b))
+                  return f.toLocal(a).distanceTo(f.toLocal(b))
+              }
+
+              /** Área com sinal: positiva se o anel é anti-horário. */
+              fun signedArea(r: List<Vec2>): Double {
+                  val o = r[0]
+                  var s = 0.0
+                  for (i in r.indices) s += (r[i] - o).cross(r[(i + 1) % r.size] - o)
+                  return s / 2
+              }
+          }
+
+          internal const val DEG = PI / 180
+          FIM_ARQ
+          mkdir -p 'DennysMapper/core/geo/src/test/kotlin/br/com/dennysmapper/geo'
+          cat > 'DennysMapper/core/geo/src/test/kotlin/br/com/dennysmapper/geo/GeoTest.kt' <<'FIM_ARQ'
+          package br.com.dennysmapper.geo
+
+          import org.junit.Assert.*
+          import org.junit.Test
+
+          /** Valores de referência calculados com PROJ (pyproj). */
+          class GeoTest {
+              @Test fun utmConfereComProj() {
+                  val v = Crs.utm(24, true).fromWgs84(GeoPoint(-3.7319, -38.5267))
+                  assertEquals(552556.1045, v.x, 0.001)
+                  assertEquals(9587492.9392, v.y, 0.001)
+                  val s = Crs.fromEpsg(31982).fromWgs84(GeoPoint(-23.4, -52.1))
+                  assertEquals(387600.4637, s.x, 0.001)
+                  assertEquals(7411770.6875, s.y, 0.001)
+              }
+
+              @Test fun utmIdaEVolta() {
+                  for (lat in -80..80 step 7) for (dx in listOf(-3.0, -1.2, 0.0, 2.9)) {
+                      val p = GeoPoint(lat.toDouble(), -51 + dx)
+                      val c = Crs.utm(22, lat < 0)
+                      val q = c.fromWgs84(p).let { c.toWgs84(it.x, it.y) }
+                      assertEquals(p.lat, q.lat, 1e-9); assertEquals(p.lon, q.lon, 1e-9)
+                  }
+              }
+
+              private fun square(s: Double, w: Double, d: Double) = listOf(GeoPoint(s, w), GeoPoint(s, w + d), GeoPoint(s + d, w + d), GeoPoint(s + d, w))
+
+              @Test fun areaEPerimetroConferemComElipsoide() {
+                  val p = GeoPolygon(square(-15.80, -47.90, 0.02))
+                  assertEquals(4742538.6328, Measure.areaM2(p), 4742538.6328 * 1e-5)
+                  assertEquals(8712.0802, Measure.perimeterM(p), 8712.0802 * 1e-5)
+              }
+
+              @Test fun furoEhDescontado() {
+                  val o = square(-15.80, -47.90, 0.02); val h = square(-15.795, -47.895, 0.005)
+                  assertEquals(Measure.areaM2(GeoPolygon(o)) - Measure.areaM2(GeoPolygon(h)), Measure.areaM2(GeoPolygon(o, listOf(h))), 0.5)
+              }
+
+              @Test fun datumAntigoEhRecusado() {
+                  try {
+                      Crs.fromWkt("GEOGCS[\"SAD69\",DATUM[\"South_American_Datum_1969\",SPHEROID[\"GRS_1967\",6378160,298.25]],PRIMEM[\"Greenwich\",0],UNIT[\"degree\",0.0174532925199433]]")
+                      fail("SAD69 deveria ser recusado")
+                  } catch (e: UnsupportedCrsException) { assertTrue(e.message!!.contains("South_American")) }
+              }
+          }
+          FIM_ARQ
+          mkdir -p 'DennysMapper/core/gis-io'
+          cat > 'DennysMapper/core/gis-io/build.gradle.kts' <<'FIM_ARQ'
+          plugins { alias(libs.plugins.kotlin.jvm) }
+
+          java {
+              sourceCompatibility = JavaVersion.VERSION_17
+              targetCompatibility = JavaVersion.VERSION_17
+          }
+          kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
+
+          dependencies {
+              api(project(":core:geo"))
+              implementation(libs.serialization.json)
+              testImplementation(libs.junit)
+          }
+          FIM_ARQ
+          mkdir -p 'DennysMapper/core/gis-io/src/main/kotlin/br/com/dennysmapper/gis'
+          cat > 'DennysMapper/core/gis-io/src/main/kotlin/br/com/dennysmapper/gis/GeoJson.kt' <<'FIM_ARQ'
+          package br.com.dennysmapper.gis
+
+          import br.com.dennysmapper.geo.Crs
+          import br.com.dennysmapper.geo.GeoPoint
+          import br.com.dennysmapper.geo.GeoPolygon
+          import kotlinx.serialization.json.*
+
+          internal object GeoJson {
+              fun read(bytes: ByteArray): GisData {
+                  val root = Json.parseToJsonElement(String(bytes, Charsets.UTF_8).removePrefix("\uFEFF")).jsonObject
+                  // O membro "crs" saiu do padrão, mas programas antigos ainda o gravam.
+                  val crsName = root["crs"]?.let { it as? JsonObject }?.get("properties")?.jsonObject?.get("name")?.jsonPrimitive?.content
+                  val crs = when {
+                      crsName == null || crsName.endsWith("CRS84") -> Crs.WGS84
+                      else -> Crs.fromEpsg(crsName.substringAfterLast(':').toIntOrNull() ?: throw GisFormatException("CRS não reconhecido: $crsName"))
+                  }
+                  val warnings = ArrayList<String>()
+                  val items = when (root.type) {
+                      "FeatureCollection" -> root.getValue("features").jsonArray.map { it.jsonObject }
+                      else -> listOf(root)
+                  }
+                  val features = items.mapNotNull { o ->
+                      if (o.type != "Feature") return@mapNotNull Feature(geometry(o, crs))
+                      val g = o["geometry"] as? JsonObject
+                      if (g == null) { warnings += "Elemento sem geometria ignorado"; return@mapNotNull null }
+                      val props = (o["properties"] as? JsonObject).orEmpty().mapValues { (_, v) -> value(v) }
+                      Feature(geometry(g, crs), props["name"]?.toString(), props - "name")
+                  }
+                  return GisData(features, warnings, crs.name)
+              }
+
+              private val JsonObject.type get() = getValue("type").jsonPrimitive.content
+              private fun value(v: JsonElement): Any? = when {
+                  v is JsonNull -> null
+                  v is JsonPrimitive -> if (v.isString) v.content else v.booleanOrNull ?: v.longOrNull ?: v.double
+                  else -> v.toString()
+              }
+
+              private fun geometry(o: JsonObject, crs: Crs): Geometry {
+                  fun pt(e: JsonElement) = e.jsonArray.let { a -> crs.toWgs84(a[0].jsonPrimitive.double, a[1].jsonPrimitive.double).copy(alt = a.getOrNull(2)?.jsonPrimitive?.double) }
+                  fun pts(e: JsonElement) = e.jsonArray.map(::pt)
+                  fun poly(e: JsonElement) = e.jsonArray.map(::pts).let { Geometry.Polygon(GeoPolygon(it[0], it.drop(1))) }
+                  fun c() = o.getValue("coordinates")
+                  return when (val t = o.type) {
+                      "Point" -> Geometry.Point(pt(c()))
+                      "LineString" -> Geometry.Line(pts(c()))
+                      "Polygon" -> poly(c())
+                      "MultiPoint" -> Geometry.Multi(pts(c()).map { Geometry.Point(it) })
+                      "MultiLineString" -> Geometry.Multi(c().jsonArray.map { Geometry.Line(pts(it)) })
+                      "MultiPolygon" -> Geometry.Multi(c().jsonArray.map(::poly))
+                      "GeometryCollection" -> Geometry.Multi(o.getValue("geometries").jsonArray.map { geometry(it.jsonObject, crs) })
+                      else -> throw GisFormatException("Geometria desconhecida: $t")
+                  }
+              }
+
+              fun write(data: List<Feature>): GisExport {
+                  val root = buildJsonObject {
+                      put("type", "FeatureCollection")
+                      putJsonArray("features") {
+                          for (f in data) addJsonObject {
+                              put("type", "Feature")
+                              putJsonObject("properties") {
+                                  f.name?.let { put("name", it) }
+                                  f.properties.forEach { (k, v) ->
+                                      when (v) {
+                                          null -> put(k, JsonNull)
+                                          is Boolean -> put(k, v)
+                                          is Double -> if (v.isFinite()) put(k, v) else put(k, JsonNull)
+                                          is Number -> put(k, v)
+                                          else -> put(k, v.toString())
+                                      }
+                                  }
+                              }
+                              put("geometry", geom(f.geometry))
+                          }
+                      }
+                  }
+                  return GisExport(root.toString().toByteArray())
+              }
+
+              private fun pos(p: GeoPoint) = buildJsonArray { add(p.lon); add(p.lat); p.alt?.let { add(it) } }
+              private fun line(l: List<GeoPoint>) = JsonArray(l.map(::pos))
+              private fun rings(p: GeoPolygon) = JsonArray(listOf(line(closedRing(p.outer, true))) + p.holes.map { line(closedRing(it, false)) })
+
+              private fun geom(g: Geometry): JsonObject = buildJsonObject {
+                  when (g) {
+                      is Geometry.Point -> { put("type", "Point"); put("coordinates", pos(g.p)) }
+                      is Geometry.Line -> { put("type", "LineString"); put("coordinates", line(g.points)) }
+                      is Geometry.Polygon -> { put("type", "Polygon"); put("coordinates", rings(g.polygon)) }
+                      is Geometry.Multi -> when {
+                          g.parts.isNotEmpty() && g.parts.all { it is Geometry.Polygon } -> {
+                              put("type", "MultiPolygon"); put("coordinates", JsonArray(g.parts.map { rings((it as Geometry.Polygon).polygon) }))
+                          }
+                          g.parts.isNotEmpty() && g.parts.all { it is Geometry.Line } -> {
+                              put("type", "MultiLineString"); put("coordinates", JsonArray(g.parts.map { line((it as Geometry.Line).points) }))
+                          }
+                          g.parts.isNotEmpty() && g.parts.all { it is Geometry.Point } -> {
+                              put("type", "MultiPoint"); put("coordinates", JsonArray(g.parts.map { pos((it as Geometry.Point).p) }))
+                          }
+                          else -> { put("type", "GeometryCollection"); put("geometries", JsonArray(g.parts.map(::geom))) }
+                      }
+                  }
+              }
+          }
+          FIM_ARQ
+          mkdir -p 'DennysMapper/core/gis-io/src/main/kotlin/br/com/dennysmapper/gis'
+          cat > 'DennysMapper/core/gis-io/src/main/kotlin/br/com/dennysmapper/gis/Model.kt' <<'FIM_ARQ'
+          package br.com.dennysmapper.gis
+
+          import br.com.dennysmapper.geo.GeoPoint
+          import br.com.dennysmapper.geo.GeoPolygon
+          import java.io.ByteArrayInputStream
+          import java.io.ByteArrayOutputStream
+          import java.io.InputStream
+          import java.util.zip.ZipEntry
+          import java.util.zip.ZipInputStream
+          import java.util.zip.ZipOutputStream
+
+          sealed interface Geometry {
+              data class Point(val p: GeoPoint) : Geometry
+              data class Line(val points: List<GeoPoint>) : Geometry {
+                  init { require(points.size >= 2) { "Uma linha precisa de ao menos 2 pontos" } }
+              }
+              data class Polygon(val polygon: GeoPolygon) : Geometry
+              data class Multi(val parts: List<Geometry>) : Geometry
+
+              fun flatten(): List<Geometry> = if (this is Multi) parts.flatMap { it.flatten() } else listOf(this)
+          }
+
+          /** Valores de [properties]: String, Long, Double, Boolean ou null. Coordenadas sempre em WGS84. */
+          data class Feature(val geometry: Geometry, val name: String? = null, val properties: Map<String, Any?> = emptyMap())
+
+          /** [warnings] lista tudo o que o formato não conseguiu representar. */
+          data class GisData(val features: List<Feature>, val warnings: List<String> = emptyList(), val sourceCrs: String = "WGS 84")
+          data class GisExport(val bytes: ByteArray, val warnings: List<String> = emptyList())
+
+          class GisFormatException(message: String, cause: Throwable? = null) : Exception(message, cause)
+
+          enum class GisFormat(val extension: String) { KML("kml"), KMZ("kmz"), SHP_ZIP("zip"), GEOJSON("geojson"), GPX("gpx") }
+
+          object Gis {
+              const val MAX_BYTES = 100 * 1024 * 1024
+
+              fun formatOf(fileName: String): GisFormat = when (fileName.substringAfterLast('.', "").lowercase()) {
+                  "kml" -> GisFormat.KML
+                  "kmz" -> GisFormat.KMZ
+                  "zip" -> GisFormat.SHP_ZIP
+                  "geojson", "json" -> GisFormat.GEOJSON
+                  "gpx" -> GisFormat.GPX
+                  "shp" -> throw GisFormatException("Compacte o .shp junto com .shx, .dbf e .prj em um .zip")
+                  else -> throw GisFormatException("Formato não reconhecido: $fileName")
+              }
+
+              fun read(format: GisFormat, input: InputStream): GisData {
+                  val bytes = input.readLimited()
+                  return try {
+                      when (format) {
+                          GisFormat.KML -> Kml.read(bytes)
+                          GisFormat.KMZ -> Kml.readKmz(bytes)
+                          GisFormat.SHP_ZIP -> Shapefile.readZip(bytes)
+                          GisFormat.GEOJSON -> GeoJson.read(bytes)
+                          GisFormat.GPX -> Gpx.read(bytes)
+                      }
+                  } catch (e: GisFormatException) { throw e
+                  } catch (e: br.com.dennysmapper.geo.UnsupportedCrsException) { throw GisFormatException(e.message!!, e)
+                  } catch (e: Exception) { throw GisFormatException("Arquivo inválido ou corrompido: ${e.message}", e) }
+              }
+
+              fun write(format: GisFormat, data: List<Feature>, name: String): GisExport = when (format) {
+                  GisFormat.KML -> Kml.write(data, name)
+                  GisFormat.KMZ -> Kml.write(data, name).let { it.copy(bytes = zip(mapOf("doc.kml" to it.bytes))) }
+                  GisFormat.SHP_ZIP -> Shapefile.writeZip(data, name)
+                  GisFormat.GEOJSON -> GeoJson.write(data)
+                  GisFormat.GPX -> Gpx.write(data, name)
+              }
+          }
+
+          internal fun InputStream.readLimited(limit: Int = Gis.MAX_BYTES): ByteArray {
+              val out = ByteArrayOutputStream()
+              val buf = ByteArray(64 * 1024)
+              while (true) {
+                  val n = read(buf)
+                  if (n < 0) return out.toByteArray()
+                  if (out.size() + n > limit) throw GisFormatException("Arquivo grande demais")
+                  out.write(buf, 0, n)
+              }
+          }
+
+          internal fun unzip(bytes: ByteArray, keep: (String) -> Boolean): Map<String, ByteArray> {
+              val out = LinkedHashMap<String, ByteArray>()
+              var total = 0
+              ZipInputStream(ByteArrayInputStream(bytes)).use { z ->
+                  while (true) {
+                      val e = z.nextEntry ?: break
+                      if (e.isDirectory || e.name.startsWith("__MACOSX") || !keep(e.name)) continue
+                      val b = z.readLimited(Gis.MAX_BYTES - total)
+                      total += b.size
+                      out[e.name] = b
+                  }
+              }
+              return out
+          }
+
+          internal fun zip(files: Map<String, ByteArray>): ByteArray {
+              val out = ByteArrayOutputStream()
+              ZipOutputStream(out).use { z -> for ((n, b) in files) { z.putNextEntry(ZipEntry(n)); z.write(b); z.closeEntry() } }
+              return out.toByteArray()
+          }
+
+          /** Anel fechado e na orientação pedida, como exigem os formatos de arquivo. */
+          internal fun closedRing(r: List<GeoPoint>, ccw: Boolean): List<GeoPoint> {
+              var s = 0.0
+              for (i in r.indices) { val a = r[i]; val b = r[(i + 1) % r.size]; s += (a.lon - r[0].lon) * (b.lat - r[0].lat) - (b.lon - r[0].lon) * (a.lat - r[0].lat) }
+              val o = if ((s > 0) == ccw) r else r.reversed()
+              return o + o.first()
+          }
+          FIM_ARQ
+          mkdir -p 'DennysMapper/core/gis-io/src/main/kotlin/br/com/dennysmapper/gis'
+          cat > 'DennysMapper/core/gis-io/src/main/kotlin/br/com/dennysmapper/gis/Shapefile.kt' <<'FIM_ARQ'
+          package br.com.dennysmapper.gis
+
+          import br.com.dennysmapper.geo.Crs
+          import br.com.dennysmapper.geo.GeoPoint
+          import br.com.dennysmapper.geo.GeoPolygon
+          import java.io.ByteArrayOutputStream
+          import java.math.BigDecimal
+          import java.nio.ByteBuffer
+          import java.nio.ByteOrder
+          import java.nio.charset.Charset
+          import java.text.Normalizer
+
+          /** Leitura e escrita de Shapefile (ESRI, 1998) em ZIP: .shp, .shx, .dbf, .prj e .cpg. */
+          internal object Shapefile {
+              // ---------- Leitura ----------
+
+              fun readZip(bytes: ByteArray): GisData {
+                  val files = unzip(bytes) { n -> n.substringAfterLast('.').lowercase() in setOf("shp", "dbf", "prj", "cpg") }.mapKeys { it.key.lowercase() }
+                  val layers = files.keys.filter { it.endsWith(".shp") }
+                  if (layers.isEmpty()) throw GisFormatException("O ZIP não contém arquivo .shp")
+                  val features = ArrayList<Feature>(); val warnings = ArrayList<String>(); val crsNames = LinkedHashSet<String>()
+                  for (l in layers) {
+                      val base = l.removeSuffix(".shp")
+                      val prj = files["$base.prj"]
+                          ?: throw GisFormatException("Falta o .prj de \"${base.substringAfterLast('/')}\": sem ele não dá para saber o sistema de coordenadas")
+                      val crs = Crs.fromWkt(String(prj, Charsets.UTF_8).removePrefix("\uFEFF"))
+                      crsNames += crs.name
+                      val cpg = files["$base.cpg"]?.let { String(it).trim() }
+                      val rows = files["$base.dbf"]?.let { readDbf(it, charset(cpg)) }
+                      if (rows == null) warnings += "Sem .dbf: a camada \"$base\" veio sem atributos"
+                      val geoms = readShp(files.getValue(l), crs)
+                      if (rows != null && rows.size != geoms.size) warnings += "Número de atributos (${rows.size}) difere do de geometrias (${geoms.size})"
+                      geoms.forEachIndexed { i, g ->
+                          val row = rows?.getOrNull(i).orEmpty()
+                          if (g == null) warnings += "Registro ${i + 1} sem geometria ignorado"
+                          else {
+                              val key = row.keys.firstOrNull { it.lowercase() in setOf("name", "nome") }
+                              val name = key?.let { row[it] } as? String
+                              features += Feature(g, name, if (name != null) row - key else row)
+                          }
+                      }
+                  }
+                  return GisData(features, warnings, crsNames.joinToString())
+              }
+
+              private fun charset(cpg: String?): Charset = when {
+                  cpg == null -> Charsets.ISO_8859_1
+                  cpg.all { it.isDigit() } -> runCatching { Charset.forName(if (cpg == "65001") "UTF-8" else if (cpg.startsWith("8859")) "ISO-8859-${cpg.drop(4)}" else "windows-$cpg") }.getOrDefault(Charsets.ISO_8859_1)
+                  else -> runCatching { Charset.forName(cpg) }.getOrDefault(Charsets.ISO_8859_1)
+              }
+
+              private fun readShp(bytes: ByteArray, crs: Crs): List<Geometry?> {
+                  val b = ByteBuffer.wrap(bytes)
+                  if (bytes.size < 100 || b.getInt(0) != 9994) throw GisFormatException("Arquivo .shp inválido")
+                  val out = ArrayList<Geometry?>()
+                  var pos = 100
+                  while (pos + 8 <= bytes.size) {
+                      val len = b.order(ByteOrder.BIG_ENDIAN).getInt(pos + 4).toLong() * 2
+                      if (len < 4 || pos + 8 + len > bytes.size) throw GisFormatException("Registro .shp truncado")
+                      out += record(ByteBuffer.wrap(bytes, pos + 8, len.toInt()).slice().order(ByteOrder.LITTLE_ENDIAN), crs)
+                      pos += 8 + len.toInt()
+                  }
+                  return out
+              }
+
+              private fun record(b: ByteBuffer, crs: Crs): Geometry? {
+                  val type = b.getInt(0)
+                  if (type == 0) return null
+                  val hasZ = type in 11..18
+                  fun pt(off: Int, zOff: Int?) = crs.toWgs84(b.getDouble(off), b.getDouble(off + 8)).copy(alt = zOff?.let { b.getDouble(it) })
+                  return when (type % 10) {
+                      1 -> Geometry.Point(pt(4, if (hasZ) 20 else null))
+                      8 -> {
+                          val n = count(b, 36, 16)
+                          val z = 40 + 16 * n + 16
+                          Geometry.Multi((0 until n).map { Geometry.Point(pt(40 + 16 * it, if (hasZ) z + 8 * it else null)) })
+                      }
+                      3, 5 -> {
+                          val parts = count(b, 36, 4); val n = count(b, 40, 16)
+                          val p0 = 44 + 4 * parts
+                          val z = p0 + 16 * n + 16
+                          val starts = (0 until parts).map { b.getInt(44 + 4 * it) } + n
+                          val rings = starts.zipWithNext { s, e -> (s until e).map { pt(p0 + 16 * it, if (hasZ) z + 8 * it else null) } }
+                          val g = if (type % 10 == 3) rings.filter { it.size >= 2 }.map { Geometry.Line(it) }
+                          else polygons(rings.filter { r -> r.distinctBy { it.lat to it.lon }.size >= 3 }).map { Geometry.Polygon(it) }
+                          if (g.isEmpty()) null else g.singleOrNull() ?: Geometry.Multi(g)
+                      }
+                      else -> throw GisFormatException("Tipo de geometria $type não suportado")
+                  }
+              }
+
+              private fun count(b: ByteBuffer, off: Int, size: Int) = b.getInt(off).also {
+                  if (it < 0 || it.toLong() * size > b.capacity()) throw GisFormatException("Contagem inválida no .shp")
+              }
+
+              /** No Shapefile o anel externo é horário e os furos, anti-horários. */
+              private fun polygons(rings: List<List<GeoPoint>>): List<GeoPolygon> {
+                  fun area(r: List<GeoPoint>): Double { val o = r[0]; return r.indices.sumOf { i -> val a = r[i]; val c = r[(i + 1) % r.size]; (a.lon - o.lon) * (c.lat - o.lat) - (c.lon - o.lon) * (a.lat - o.lat) } }
+                  fun contains(r: List<GeoPoint>, p: GeoPoint): Boolean {
+                      var c = false
+                      for (i in r.indices) { val a = r[i]; val q = r[(i + 1) % r.size]
+                          if ((a.lat > p.lat) != (q.lat > p.lat) && p.lon < (q.lon - a.lon) * (p.lat - a.lat) / (q.lat - a.lat) + a.lon) c = !c }
+                      return c
+                  }
+                  val outers = rings.filter { area(it) < 0 }
+                  if (outers.isEmpty()) return rings.map { GeoPolygon(it) }
+                  val holes = outers.map { ArrayList<List<GeoPoint>>() }
+                  val orphans = ArrayList<List<GeoPoint>>()
+                  for (h in rings.filter { area(it) >= 0 }) {
+                      // Menor externo que contém a maioria dos vértices: um furo pode tocar a borda.
+                      val i = outers.indices.filter { o -> h.count { contains(outers[o], it) } * 2 > h.size }.maxByOrNull { area(outers[it]) }
+                      if (i != null) holes[i] += h else orphans += h
+                  }
+                  return outers.mapIndexed { i, o -> GeoPolygon(o, holes[i]) } + orphans.map { GeoPolygon(it) }
+              }
+
+              /** Linhas marcadas como excluídas são mantidas para não desalinhar a relação com o .shp. */
+              private fun readDbf(bytes: ByteArray, cs: Charset): List<Map<String, Any?>> {
+                  val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+                  val rows = b.getInt(4); val head = b.getShort(8).toInt() and 0xFFFF; val size = b.getShort(10).toInt() and 0xFFFF
+                  class Col(val name: String, val type: Char, val off: Int, val len: Int, val dec: Int)
+                  val cols = ArrayList<Col>()
+                  var off = 1; var p = 32
+                  while (p + 32 <= head && bytes[p] != 0x0D.toByte()) {
+                      val len = bytes[p + 16].toInt() and 0xFF
+                      val end = (p until p + 11).firstOrNull { bytes[it] == 0.toByte() } ?: (p + 11)
+                      cols += Col(String(bytes, p, end - p, cs).trim(), bytes[p + 11].toInt().toChar(), off, len, bytes[p + 17].toInt())
+                      off += len; p += 32
+                  }
+                  if (rows < 0 || size < off || head.toLong() + rows.toLong() * size > bytes.size + 1L) throw GisFormatException("Arquivo .dbf truncado")
+                  return (0 until rows).map { r ->
+                      cols.associate { c ->
+                          val s = String(bytes, head + r * size + c.off, c.len, cs).trim { it == ' ' || it == '\u0000' }
+                          c.name to when (c.type) {
+                              'N', 'F' -> if (c.dec == 0) s.toLongOrNull() ?: s.toDoubleOrNull() else s.toDoubleOrNull()
+                              'L' -> when (s.uppercase()) { "T", "Y" -> true; "F", "N" -> false; else -> null }
+                              'D' -> s.takeIf { it.length == 8 }?.let { "${it.take(4)}-${it.substring(4, 6)}-${it.drop(6)}" }
+                              else -> s.ifEmpty { null }
+                          }
+                      }
+                  }
+              }
+
+              // ---------- Escrita ----------
+
+              fun writeZip(data: List<Feature>, name: String): GisExport {
+                  val base = Normalizer.normalize(name, Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").replace(Regex("[^A-Za-z0-9_-]+"), "_").trim('_').ifEmpty { "dados" }
+                  val layers = linkedMapOf<String, ArrayList<Pair<List<Geometry>, Feature>>>()
+                  for (f in data) f.geometry.flatten().groupBy {
+                      when (it) { is Geometry.Point -> "pontos"; is Geometry.Line -> "linhas"; else -> "poligonos" }
+                  }.forEach { (k, parts) ->
+                      val l = layers.getOrPut(k) { ArrayList() }
+                      // Ponto simples por registro é o que todo SIG lê; por isso multiponto vira vários registros.
+                      if (k == "pontos") parts.forEach { l += listOf(it) to f } else l += parts to f
+                  }
+                  if (layers.isEmpty()) throw GisFormatException("Nada para exportar")
+                  val w = LinkedHashSet<String>()
+                  val files = LinkedHashMap<String, ByteArray>()
+                  if (layers.size > 1) w += "Shapefile aceita um tipo de geometria por arquivo: foram geradas ${layers.size} camadas"
+                  for ((k, items) in layers) {
+                      val n = "${base}_$k"
+                      val (shp, shx) = writeShp(k, items.map { it.first })
+                      files["$n.shp"] = shp; files["$n.shx"] = shx
+                      files["$n.dbf"] = writeDbf(items.map { it.second }, w)
+                      files["$n.prj"] = Crs.WGS84_WKT.toByteArray(); files["$n.cpg"] = "UTF-8".toByteArray()
+                  }
+                  return GisExport(zip(files), w.toList())
+              }
+
+              private fun writeShp(kind: String, items: List<List<Geometry>>): Pair<ByteArray, ByteArray> {
+                  val parts = items.map { gs -> gs.flatMap { g -> when (g) {
+                      is Geometry.Point -> listOf(listOf(g.p))
+                      is Geometry.Line -> listOf(g.points)
+                      is Geometry.Polygon -> listOf(closedRing(g.polygon.outer, false)) + g.polygon.holes.map { closedRing(it, true) }
+                      is Geometry.Multi -> error("geometria não achatada")
+                  } } }
+                  val all = parts.flatten().flatten()
+                  val z = all.any { it.alt != null }
+                  val type = (when (kind) { "pontos" -> 1; "linhas" -> 3; else -> 5 }) + if (z) 10 else 0
+                  val recs = parts.map { rings ->
+                      val pts = rings.flatten()
+                      val alts = pts.map { it.alt ?: 0.0 }
+                      if (kind == "pontos") le(if (z) 36 else 20) { putInt(type); putDouble(pts[0].lon); putDouble(pts[0].lat); if (z) { putDouble(alts[0]); putDouble(0.0) } }
+                      else le(44 + 4 * rings.size + 16 * pts.size + if (z) 16 + 8 * pts.size else 0) {
+                          putInt(type); bbox(pts); putInt(rings.size); putInt(pts.size)
+                          var s = 0
+                          rings.forEach { putInt(s); s += it.size }
+                          pts.forEach { putDouble(it.lon); putDouble(it.lat) }
+                          if (z) { putDouble(alts.minOf { it }); putDouble(alts.maxOf { it }); alts.forEach { putDouble(it) } }
+                      }
+                  }
+                  fun header(size: Int) = ByteBuffer.allocate(100).apply {
+                      putInt(0, 9994); putInt(24, size / 2)
+                      order(ByteOrder.LITTLE_ENDIAN); position(28); putInt(1000); putInt(type); bbox(all)
+                      if (z) { putDouble(all.minOf { it.alt ?: 0.0 }); putDouble(all.maxOf { it.alt ?: 0.0 }) }
+                  }.array()
+                  val shp = ByteArrayOutputStream(); val shx = ByteArrayOutputStream()
+                  shp.write(header(100 + recs.sumOf { 8 + it.size })); shx.write(header(100 + 8 * recs.size))
+                  recs.forEachIndexed { i, r ->
+                      shx.write(ByteBuffer.allocate(8).putInt(shp.size() / 2).putInt(r.size / 2).array())
+                      shp.write(ByteBuffer.allocate(8).putInt(i + 1).putInt(r.size / 2).array()); shp.write(r)
+                  }
+                  return shp.toByteArray() to shx.toByteArray()
+              }
+
+              private fun le(size: Int, f: ByteBuffer.() -> Unit) = ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN).apply(f).array()
+              private fun ByteBuffer.bbox(p: List<GeoPoint>) { putDouble(p.minOf { it.lon }); putDouble(p.minOf { it.lat }); putDouble(p.maxOf { it.lon }); putDouble(p.maxOf { it.lat }) }
+
+              private fun writeDbf(rows: List<Feature>, w: MutableSet<String>): ByteArray {
+                  val table = rows.map { f -> (if (f.name != null) mapOf<String, Any?>("name" to f.name) else emptyMap()) + f.properties.filterKeys { it != "name" || f.name == null } }
+                  val keys = table.flatMap { it.keys }.distinct().ifEmpty { listOf("id") }
+                  if (keys.size > 255) throw GisFormatException("Shapefile aceita no máximo 255 atributos")
+                  class Col(val key: String, val field: ByteArray, val type: Char, val len: Int, val dec: Int, val cells: List<ByteArray>)
+                  val used = HashSet<String>()
+                  val cols = keys.map { k ->
+                      val clean = Normalizer.normalize(k, Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").replace(Regex("[^A-Za-z0-9_]"), "_").ifEmpty { "campo" }
+                      var field = clean.take(10); var i = 1
+                      while (!used.add(field.uppercase())) { val s = "_${i++}"; field = clean.take(10 - s.length) + s }
+                      if (field != k) w += "Atributo \"$k\" renomeado para \"$field\" (limite do Shapefile)"
+                      val v = if (keys == listOf("id") && table.all { it.isEmpty() }) List(rows.size) { (it + 1).toLong() } else table.map { it[k] }
+                      val present = v.filterNotNull()
+                      val isLong = present.isNotEmpty() && present.all { it is Long || it is Int } && present.all { it.toString().length <= 18 }
+                      val decimals = if (!isLong && present.isNotEmpty() && present.all { it is Number && it.toDouble().isFinite() }) present.map { BigDecimal(it.toString()).stripTrailingZeros() } else null
+                      val scale = decimals?.maxOf { maxOf(it.scale(), 1) }
+                      fun ascii(f: (Any) -> String) = v.map { if (it == null) ByteArray(0) else f(it).toByteArray() }
+                      if (isLong) Col(k, field.toByteArray(), 'N', 18, 0, ascii { it.toString() })
+                      else if (scale != null && scale <= 15 && decimals.all { it.setScale(scale).toPlainString().length <= 24 })
+                          Col(k, field.toByteArray(), 'N', 24, scale, ascii { BigDecimal(it.toString()).setScale(scale).toPlainString() })
+                      else if (present.isNotEmpty() && present.all { it is Boolean }) Col(k, field.toByteArray(), 'L', 1, 0, v.map { (if (it == null) "?" else if (it == true) "T" else "F").toByteArray() })
+                      else {
+                          val cells = ascii { x ->
+                              var s = x.toString()
+                              if (s.toByteArray().size > 254) { w += "Texto longo do atributo \"$k\" cortado em 254 bytes"; while (s.toByteArray().size > 254) s = s.dropLast(if (s.last().isLowSurrogate()) 2 else 1) }
+                              s
+                          }
+                          Col(k, field.toByteArray(), 'C', maxOf(1, cells.maxOf { it.size }), 0, cells)
+                      }
+                  }
+                  val head = 32 + 32 * cols.size + 1
+                  val size = 1 + cols.sumOf { it.len }
+                  if (size > 65535) throw GisFormatException("Atributos demais para um Shapefile")
+                  return le(head + size * rows.size + 1) {
+                      put(3); val t = java.util.Calendar.getInstance()
+                      put((t[java.util.Calendar.YEAR] - 1900).toByte()); put((t[java.util.Calendar.MONTH] + 1).toByte()); put(t[java.util.Calendar.DAY_OF_MONTH].toByte())
+                      putInt(rows.size); putShort(head.toShort()); putShort(size.toShort())
+                      cols.forEachIndexed { i, c -> position(32 + 32 * i); put(c.field); position(32 + 32 * i + 11); put(c.type.code.toByte()); position(32 + 32 * i + 16); put(c.len.toByte()); put(c.dec.toByte()) }
+                      position(head - 1); put(0x0D)
+                      for (r in rows.indices) {
+                          put(0x20)
+                          for (c in cols) { val cell = c.cells[r]; val pad = ByteArray(c.len - cell.size) { 0x20 }; if (c.type == 'N') { put(pad); put(cell) } else { put(cell); put(pad) } }
+                      }
+                      put(0x1A)
+                  }
+              }
+          }
+          FIM_ARQ
+          mkdir -p 'DennysMapper/core/gis-io/src/main/kotlin/br/com/dennysmapper/gis'
+          cat > 'DennysMapper/core/gis-io/src/main/kotlin/br/com/dennysmapper/gis/Xml.kt' <<'FIM_ARQ'
+          package br.com.dennysmapper.gis
+
+          import br.com.dennysmapper.geo.GeoPoint
+          import br.com.dennysmapper.geo.GeoPolygon
+          import org.w3c.dom.Element
+          import org.w3c.dom.Node
+          import java.io.ByteArrayInputStream
+          import javax.xml.parsers.DocumentBuilderFactory
+
+          private fun parse(bytes: ByteArray): Element {
+              // Sem DTD: impede entidades externas e expansão exponencial, em qualquer parser (Android ou JVM).
+              val probe = String(bytes, Charsets.ISO_8859_1).filter { it != '\u0000' }
+              if (probe.contains("<!DOCTYPE", true) || probe.contains("<!ENTITY", true))
+                  throw GisFormatException("XML com DTD não é aceito")
+              val f = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
+              return f.newDocumentBuilder().parse(ByteArrayInputStream(bytes)).documentElement
+          }
+
+          private val Node.local: String get() = localName ?: nodeName.substringAfter(':')
+          private val Element.children: List<Element>
+              get() = (0 until childNodes.length).mapNotNull { childNodes.item(it) as? Element }
+          private fun Element.child(n: String) = children.firstOrNull { it.local == n }
+          private fun Element.all(n: String): List<Element> = children.flatMap { (if (it.local == n) listOf(it) else emptyList()) + it.all(n) }
+          private val Element.text get() = textContent.trim()
+
+          /** Remove caracteres de controle proibidos em XML 1.0 e escapa os demais. */
+          private fun esc(v: Any?): String = v.toString()
+              .filter { it >= ' ' || it == '\n' || it == '\t' }
+              .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+
+          internal object Kml {
+              fun readKmz(bytes: ByteArray): GisData {
+                  val docs = unzip(bytes) { it.endsWith(".kml", true) }
+                  val main = docs["doc.kml"] ?: docs.values.firstOrNull() ?: throw GisFormatException("KMZ sem arquivo KML")
+                  return read(main)
+              }
+
+              fun read(bytes: ByteArray): GisData {
+                  val warnings = ArrayList<String>()
+                  val root = parse(bytes)
+                  if (root.local != "kml") throw GisFormatException("O arquivo não é um KML")
+                  for (n in listOf("NetworkLink", "GroundOverlay", "Model", "Track"))
+                      root.all(n).size.takeIf { it > 0 }?.let { warnings += "$it elemento(s) $n ignorado(s)" }
+                  val features = root.all("Placemark").mapNotNull { pm ->
+                      val name = pm.child("name")?.text
+                      val geoms = pm.children.mapNotNull(::geometry)
+                      if (geoms.isEmpty()) { warnings += "\"${name ?: "sem nome"}\" não tem geometria e foi ignorado"; return@mapNotNull null }
+                      val props = LinkedHashMap<String, Any?>()
+                      pm.child("description")?.text?.takeIf { it.isNotEmpty() }?.let { props["description"] = it }
+                      pm.child("ExtendedData")?.let { x ->
+                          x.all("Data").forEach { props[it.getAttribute("name")] = it.child("value")?.text.orEmpty() }
+                          x.all("SimpleData").forEach { props[it.getAttribute("name")] = it.text }
+                      }
+                      Feature(geoms.singleOrNull() ?: Geometry.Multi(geoms), name, props)
+                  }
+                  return GisData(features, warnings)
+              }
+
+              private fun coords(e: Element): List<GeoPoint> = e.child("coordinates")!!.text.split(Regex("\\s+")).filter { it.isNotEmpty() }.map {
+                  val v = it.split(',')
+                  GeoPoint(v[1].toDouble(), v[0].toDouble(), v.getOrNull(2)?.toDoubleOrNull())
+              }
+
+              private fun geometry(e: Element): Geometry? = when (e.local) {
+                  "Point" -> Geometry.Point(coords(e).first())
+                  "LineString" -> Geometry.Line(coords(e))
+                  "LinearRing" -> Geometry.Line(coords(e))
+                  "Polygon" -> Geometry.Polygon(GeoPolygon(
+                      coords(e.child("outerBoundaryIs")!!.child("LinearRing")!!),
+                      e.children.filter { it.local == "innerBoundaryIs" }.flatMap { it.children }.filter { it.local == "LinearRing" }.map(::coords),
+                  ))
+                  "MultiGeometry" -> e.children.mapNotNull(::geometry).takeIf { it.isNotEmpty() }?.let { Geometry.Multi(it) }
+                  else -> null
+              }
+
+              fun write(data: List<Feature>, name: String): GisExport {
+                  val b = StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<kml xmlns=\"http://www.opengis.net/kml/2.2\"><Document>\n<name>${esc(name)}</name>\n")
+                  for (f in data) {
+                      b.append("<Placemark>")
+                      f.name?.let { b.append("<name>${esc(it)}</name>") }
+                      f.properties["description"]?.let { b.append("<description>${esc(it)}</description>") }
+                      val extra = f.properties.filterKeys { it != "description" }.filterValues { it != null }
+                      if (extra.isNotEmpty()) {
+                          b.append("<ExtendedData>")
+                          extra.forEach { (k, v) -> b.append("<Data name=\"${esc(k)}\"><value>${esc(v)}</value></Data>") }
+                          b.append("</ExtendedData>")
+                      }
+                      geom(b, f.geometry)
+                      b.append("</Placemark>\n")
+                  }
+                  return GisExport(b.append("</Document></kml>\n").toString().toByteArray())
+              }
+
+              private fun geom(b: StringBuilder, g: Geometry) {
+                  fun c(pts: List<GeoPoint>) = "<coordinates>" + pts.joinToString(" ") { "${it.lon},${it.lat}" + (it.alt?.let { a -> ",$a" } ?: "") } + "</coordinates>"
+                  fun ring(r: List<GeoPoint>, ccw: Boolean) = "<LinearRing>${c(closedRing(r, ccw))}</LinearRing>"
+                  // Alturas de voo são relativas à decolagem; sem isso o Google Earth as leria como presas ao solo.
+                  fun mode(pts: List<GeoPoint>) = if (pts.any { it.alt != null }) "<altitudeMode>relativeToGround</altitudeMode>" else ""
+                  when (g) {
+                      is Geometry.Point -> b.append("<Point>${mode(listOf(g.p))}${c(listOf(g.p))}</Point>")
+                      is Geometry.Line -> b.append("<LineString>${mode(g.points)}${c(g.points)}</LineString>")
+                      is Geometry.Polygon -> {
+                          b.append("<Polygon><outerBoundaryIs>${ring(g.polygon.outer, true)}</outerBoundaryIs>")
+                          g.polygon.holes.forEach { b.append("<innerBoundaryIs>${ring(it, false)}</innerBoundaryIs>") }
+                          b.append("</Polygon>")
+                      }
+                      is Geometry.Multi -> { b.append("<MultiGeometry>"); g.parts.forEach { geom(b, it) }; b.append("</MultiGeometry>") }
+                  }
+              }
+          }
+
+          internal object Gpx {
+              private fun pt(e: Element) = GeoPoint(e.getAttribute("lat").toDouble(), e.getAttribute("lon").toDouble(), e.child("ele")?.text?.toDoubleOrNull())
+              private fun props(e: Element) = listOf("desc", "cmt", "time", "sym", "type")
+                  .mapNotNull { k -> e.child(k)?.text?.takeIf { it.isNotEmpty() }?.let { k to it } }.toMap()
+
+              fun read(bytes: ByteArray): GisData {
+                  val root = parse(bytes)
+                  if (root.local != "gpx") throw GisFormatException("O arquivo não é um GPX")
+                  val warnings = ArrayList<String>()
+                  val out = ArrayList<Feature>()
+                  fun line(p: List<GeoPoint>) = if (p.size >= 2) Geometry.Line(p) else { warnings += "Trecho com menos de 2 pontos ignorado"; null }
+                  for (e in root.children) when (e.local) {
+                      "wpt" -> out += Feature(Geometry.Point(pt(e)), e.child("name")?.text, props(e))
+                      "rte" -> line(e.children.filter { it.local == "rtept" }.map(::pt))?.let { out += Feature(it, e.child("name")?.text, props(e)) }
+                      "trk" -> {
+                          val parts = e.children.filter { it.local == "trkseg" }.mapNotNull { s -> line(s.children.filter { it.local == "trkpt" }.map(::pt)) }
+                          if (parts.isNotEmpty()) out += Feature(parts.singleOrNull() ?: Geometry.Multi(parts), e.child("name")?.text, props(e))
+                      }
+                  }
+                  return GisData(out, warnings)
+              }
+
+              fun write(data: List<Feature>, name: String): GisExport {
+                  val w = LinkedHashSet<String>()
+                  fun tag(t: String, p: GeoPoint, inner: String = "") = "<$t lat=\"${p.lat}\" lon=\"${p.lon}\">${p.alt?.let { "<ele>$it</ele>" }.orEmpty()}$inner</$t>"
+                  val wpts = StringBuilder(); val trks = StringBuilder()
+                  for (f in data) {
+                      // O esquema GPX exige esta ordem: ele, name, cmt, desc.
+                      val desc = f.properties["desc"] ?: f.properties["description"]
+                      val meta = f.name?.let { "<name>${esc(it)}</name>" }.orEmpty() + desc?.let { "<desc>${esc(it)}</desc>" }.orEmpty()
+                      if (f.properties.keys.any { it != "desc" && it != "description" }) w += "GPX não guarda atributos: só nome e descrição foram exportados"
+                      val segs = ArrayList<List<GeoPoint>>()
+                      for (g in f.geometry.flatten()) when (g) {
+                          is Geometry.Point -> wpts.append(tag("wpt", g.p, meta)).append('\n')
+                          is Geometry.Line -> segs += g.points
+                          is Geometry.Polygon -> { w += "GPX não tem polígonos: os contornos viraram trilhas fechadas"; g.polygon.rings.forEach { segs += it + it.first() } }
+                          is Geometry.Multi -> Unit
+                      }
+                      if (segs.isNotEmpty()) trks.append("<trk>$meta").append(segs.joinToString("") { s -> "<trkseg>" + s.joinToString("") { tag("trkpt", it) } + "</trkseg>" }).append("</trk>\n")
+                  }
+                  val xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<gpx version=\"1.1\" creator=\"Dennys Mapper\" xmlns=\"http://www.topografix.com/GPX/1/1\">\n" +
+                      "<metadata><name>${esc(name)}</name></metadata>\n$wpts$trks</gpx>\n"
+                  return GisExport(xml.toByteArray(), w.toList())
+              }
+          }
+          FIM_ARQ
+          mkdir -p 'DennysMapper/core/gis-io/src/test/kotlin/br/com/dennysmapper/gis'
+          cat > 'DennysMapper/core/gis-io/src/test/kotlin/br/com/dennysmapper/gis/GisTest.kt' <<'FIM_ARQ'
+          package br.com.dennysmapper.gis
+
+          import br.com.dennysmapper.geo.Crs
+          import br.com.dennysmapper.geo.GeoPoint
+          import br.com.dennysmapper.geo.GeoPolygon
+          import org.junit.Assert.*
+          import org.junit.Test
+
+          class GisTest {
+              private fun sq(s: Double, w: Double, d: Double) = listOf(GeoPoint(s, w), GeoPoint(s, w + d), GeoPoint(s + d, w + d), GeoPoint(s + d, w))
+              private val field = Feature(Geometry.Polygon(GeoPolygon(sq(-15.8, -47.9, 0.02), listOf(sq(-15.795, -47.895, 0.005)))), "Talhão São João & <1>",
+                  mapOf("cultura" to "Café", "area_ha" to 475.25, "plantas" to 1200L, "irrigado" to true))
+              private val two = Feature(Geometry.Multi(listOf(Geometry.Polygon(GeoPolygon(sq(-15.7, -47.9, 0.01))), Geometry.Polygon(GeoPolygon(sq(-15.6, -47.9, 0.01))))), "Dupla", emptyMap())
+              private val road = Feature(Geometry.Line(listOf(GeoPoint(-15.8, -47.9, 100.0), GeoPoint(-15.81, -47.91, 101.5))), "Estrada")
+              private val gate = Feature(Geometry.Point(GeoPoint(-15.8, -47.9)), "Porteira", mapOf("descricao_longa" to "x"))
+
+              private fun trip(fmt: GisFormat, vararg f: Feature) = Gis.read(fmt, Gis.write(fmt, f.toList(), "Fazenda Água Boa").bytes.inputStream()).features
+              private fun assertPoly(a: GeoPolygon, b: GeoPolygon) {
+                  assertEquals(a.rings.size, b.rings.size)
+                  a.rings.zip(b.rings).forEach { (x, y) -> assertEquals(x.map { it.lat to it.lon }.toSet(), y.map { it.lat to it.lon }.toSet()); assertEquals(x.size, y.size) }
+              }
+
+              @Test fun idaEVoltaPreservaGeometriaENome() {
+                  for (fmt in listOf(GisFormat.KML, GisFormat.KMZ, GisFormat.GEOJSON, GisFormat.SHP_ZIP)) {
+                      val r = trip(fmt, field, two, road, gate).associateBy { it.name }
+                      assertEquals("$fmt", 4, r.size)
+                      assertPoly((field.geometry as Geometry.Polygon).polygon, (r.getValue(field.name).geometry as Geometry.Polygon).polygon)
+                      assertEquals(2, r.getValue("Dupla").geometry.flatten().size)
+                      assertEquals(road.geometry, r.getValue("Estrada").geometry)
+                      assertEquals(gate.geometry, r.getValue("Porteira").geometry)
+                      assertEquals("Café", r.getValue(field.name).properties["cultura"])
+                  }
+              }
+
+              @Test fun tiposDosAtributos() {
+                  assertEquals(field.properties, trip(GisFormat.GEOJSON, field)[0].properties)
+                  assertEquals(field.properties, trip(GisFormat.SHP_ZIP, field)[0].properties)
+              }
+
+              @Test fun gpxAvisaOQuePerde() {
+                  val e = Gis.write(GisFormat.GPX, listOf(field, road, gate), "x")
+                  assertTrue(e.warnings.any { it.contains("polígonos") })
+                  val r = Gis.read(GisFormat.GPX, e.bytes.inputStream()).features
+                  assertEquals(road.geometry, r.first { it.name == "Estrada" }.geometry)
+                  assertEquals(gate.geometry, r.first { it.name == "Porteira" }.geometry)
+              }
+
+              @Test fun shpSemPrjEhRecusado() = rejects(GisFormat.SHP_ZIP, zip(unzip(Gis.write(GisFormat.SHP_ZIP, listOf(field), "a").bytes) { !it.endsWith("prj") }), ".prj")
+              @Test fun xmlComDtdEhRecusado() = rejects(GisFormat.KML, "<!DOCTYPE k [<!ENTITY a \"b\">]><kml/>".toByteArray(), "DTD")
+              @Test fun arquivosCorrompidosDaoErroClaro() {
+                  for (f in GisFormat.values()) rejects(f, byteArrayOf(1, 2, 3), "")
+                  val ok = unzip(Gis.write(GisFormat.SHP_ZIP, listOf(field), "a").bytes) { true }
+                  rejects(GisFormat.SHP_ZIP, zip(ok.mapValues { (k, v) -> if (k.endsWith("shp")) v.copyOf(v.size - 9) else v }), "truncado")
+              }
+
+              @Test fun nomesRepetidosNoDbf() {
+                  val f = gate.copy(properties = mapOf("produtividade_2024" to 1L, "produtividade_2025" to 2L))
+                  val e = Gis.write(GisFormat.SHP_ZIP, listOf(f), "a")
+                  assertEquals(2, e.warnings.size)
+                  assertEquals(setOf<Any?>(1L, 2L), Gis.read(GisFormat.SHP_ZIP, e.bytes.inputStream()).features[0].properties.values.toSet())
+              }
+
+              @Test fun geojsonComCrsAntigo() {
+                  val u = Crs.utm(23, true, true).fromWgs84(GeoPoint(-15.8, -47.9))
+                  val j = """{"type":"FeatureCollection","crs":{"type":"name","properties":{"name":"urn:ogc:def:crs:EPSG::31983"}},"features":[{"type":"Feature","properties":null,"geometry":{"type":"Point","coordinates":[${u.x},${u.y}]}}]}"""
+                  val p = (Gis.read(GisFormat.GEOJSON, j.byteInputStream()).features[0].geometry as Geometry.Point).p
+                  assertEquals(-15.8, p.lat, 1e-9); assertEquals(-47.9, p.lon, 1e-9)
+              }
+
+              private fun rejects(f: GisFormat, b: ByteArray, text: String) {
+                  try { Gis.read(f, b.inputStream()) } catch (e: GisFormatException) { assertTrue("${e.message}", e.message!!.contains(text)); return }
+                  fail("$f deveria ser recusado")
+              }
+          }
+          FIM_ARQ
+          mkdir -p 'DennysMapper/core/planner'
+          cat > 'DennysMapper/core/planner/build.gradle.kts' <<'FIM_ARQ'
+          plugins { alias(libs.plugins.kotlin.jvm) }
+
+          java {
+              sourceCompatibility = JavaVersion.VERSION_17
+              targetCompatibility = JavaVersion.VERSION_17
+          }
+          kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
+
+          dependencies {
+              api(project(":core:geo"))
+              testImplementation(libs.junit)
+          }
+          FIM_ARQ
+          mkdir -p 'DennysMapper/core/planner/src/main/kotlin/br/com/dennysmapper/planner'
+          cat > 'DennysMapper/core/planner/src/main/kotlin/br/com/dennysmapper/planner/Photogrammetry.kt' <<'FIM_ARQ'
+          package br.com.dennysmapper.planner
+
+          /**
+           * Modo de foto de uma câmera. [sensorWidthMm]/[focalMm] vêm do fabricante ou do EXIF;
+           * [approximate] indica valores derivados, que devem ser calibrados com uma foto real.
+           */
+          data class CameraProfile(
+              val id: String,
+              val name: String,
+              val sensorWidthMm: Double,
+              val sensorHeightMm: Double,
+              val focalMm: Double,
+              val imageWidthPx: Int,
+              val imageHeightPx: Int,
+              val minIntervalS: Double,
+              val approximate: Boolean,
+          ) {
+              init {
+                  require(sensorWidthMm > 0 && sensorHeightMm > 0 && focalMm > 0) { "Dimensões ópticas devem ser positivas" }
+                  require(imageWidthPx > 0 && imageHeightPx > 0) { "Resolução deve ser positiva" }
+                  require(minIntervalS > 0) { "Intervalo mínimo deve ser positivo" }
+              }
+
+              companion object {
+                  /**
+                   * Mini 3, foto temporizada 12 MP. Fabricante: 1/1,3", equivalente a 24 mm, intervalo
+                   * mínimo de 2 s em JPEG. Sensor (~9,6 x 7,2 mm) e focal (~6,7 mm) são derivados desses dados.
+                   */
+                  val MINI3_12MP = CameraProfile("mini3-12mp", "DJI Mini 3 · 12 MP JPEG", 9.6, 7.2, 6.72, 4000, 3000, 2.0, true)
+
+                  /** Mesmo modo em JPEG + RAW: o fabricante limita o intervalo a 5 s. */
+                  val MINI3_12MP_RAW = MINI3_12MP.copy(id = "mini3-12mp-raw", name = "DJI Mini 3 · 12 MP JPEG+RAW", minIntervalS = 5.0)
+              }
+          }
+
+          data class PhotoGeometry(
+              val gsdCm: Double,
+              /** Lado largo da imagem, perpendicular ao voo. */
+              val footprintAcrossM: Double,
+              /** Lado curto da imagem, no sentido do voo. */
+              val footprintAlongM: Double,
+              val photoSpacingM: Double,
+              val lineSpacingM: Double,
+              /** Velocidade máxima que respeita o intervalo mínimo da câmera. */
+              val maxSpeedMs: Double,
+          )
+
+          object Photogrammetry {
+              /** Voo em altura constante sobre terreno plano, câmera a 90° para baixo e em paisagem. */
+              fun compute(cam: CameraProfile, heightM: Double, frontalOverlap: Double, sideOverlap: Double): PhotoGeometry {
+                  require(heightM.isFinite() && heightM > 0) { "Altura deve ser positiva" }
+                  require(frontalOverlap in 0.0..0.95 && sideOverlap in 0.0..0.95) { "Sobreposição deve ficar entre 0% e 95%" }
+                  val across = heightM * cam.sensorWidthMm / cam.focalMm
+                  val along = heightM * cam.sensorHeightMm / cam.focalMm
+                  val photo = along * (1 - frontalOverlap)
+                  return PhotoGeometry(
+                      gsdCm = across / cam.imageWidthPx * 100,
+                      footprintAcrossM = across,
+                      footprintAlongM = along,
+                      photoSpacingM = photo,
+                      lineSpacingM = across * (1 - sideOverlap),
+                      maxSpeedMs = photo / cam.minIntervalS,
+                  )
+              }
+
+              /** Altura necessária para atingir um GSD. */
+              fun heightForGsd(cam: CameraProfile, gsdCm: Double): Double {
+                  require(gsdCm > 0) { "GSD deve ser positivo" }
+                  return gsdCm / 100 * cam.imageWidthPx * cam.focalMm / cam.sensorWidthMm
+              }
+          }
+          FIM_ARQ
+          mkdir -p 'DennysMapper/core/planner/src/main/kotlin/br/com/dennysmapper/planner'
+          cat > 'DennysMapper/core/planner/src/main/kotlin/br/com/dennysmapper/planner/Region.kt' <<'FIM_ARQ'
+          package br.com.dennysmapper.planner
+
+          import br.com.dennysmapper.geo.Measure
+          import br.com.dennysmapper.geo.Vec2
+          import java.util.PriorityQueue
+          import kotlin.math.*
+
+          internal class Edge(val a: Vec2, val b: Vec2)
+
+          internal fun distPointSeg(p: Vec2, a: Vec2, b: Vec2): Double {
+              val d = b - a
+              val l2 = d.dot(d)
+              val t = if (l2 == 0.0) 0.0 else ((p - a).dot(d) / l2).coerceIn(0.0, 1.0)
+              return p.distanceTo(a + d * t)
+          }
+
+          internal fun segmentsCross(a: Vec2, b: Vec2, c: Vec2, d: Vec2): Boolean {
+              val d1 = (b - a).cross(c - a); val d2 = (b - a).cross(d - a)
+              val d3 = (d - c).cross(a - c); val d4 = (d - c).cross(b - c)
+              return ((d1 > 0) != (d2 > 0)) && ((d3 > 0) != (d4 > 0)) && d1 != 0.0 && d2 != 0.0 && d3 != 0.0 && d4 != 0.0
+          }
+
+          internal fun distSegSeg(a: Vec2, b: Vec2, c: Vec2, d: Vec2): Double =
+              if (segmentsCross(a, b, c, d)) 0.0
+              else min(min(distPointSeg(a, c, d), distPointSeg(b, c, d)), min(distPointSeg(c, a, b), distPointSeg(d, a, b)))
+
+          /**
+           * Área voável: pontos dentro do polígono (fora dos furos) a pelo menos [margin] metros de
+           * qualquer borda. A margem é tratada de forma exata, sem gerar um polígono "encolhido",
+           * o que mantém o resultado correto em áreas côncavas.
+           */
+          internal class Region(rings: List<List<Vec2>>, val margin: Double) {
+              /** Área sempre à esquerda da aresta: externo anti-horário, furos horários. */
+              private val rings = rings.mapIndexed { i, r -> if ((Measure.signedArea(r) > 0) == (i == 0)) r else r.reversed() }
+              val edges: List<Edge> = this.rings.flatMap { r -> r.indices.map { Edge(r[it], r[(it + 1) % r.size]) } }
+
+              fun selfIntersects(): Boolean {
+                  for (i in edges.indices) for (j in i + 1 until edges.size) {
+                      val e = edges[i]; val g = edges[j]
+                      if (e.a == g.a || e.a == g.b || e.b == g.a || e.b == g.b) continue
+                      if (distSegSeg(e.a, e.b, g.a, g.b) < 1e-9) return true
+                  }
+                  return false
+              }
+
+              fun inside(p: Vec2): Boolean {
+                  var c = false
+                  for (e in edges) if ((e.a.y > p.y) != (e.b.y > p.y) &&
+                      p.x < (e.b.x - e.a.x) * (p.y - e.a.y) / (e.b.y - e.a.y) + e.a.x
+                  ) c = !c
+                  return c
+              }
+
+              fun segmentIsClear(a: Vec2, b: Vec2) = inside(a) && edges.all { distSegSeg(a, b, it.a, it.b) >= margin - EPS }
+
+              /** Trechos voáveis da reta horizontal y = [y]. */
+              fun scan(y: Double): List<ClosedFloatingPointRange<Double>> {
+                  val xs = edges.filter { (it.a.y > y) != (it.b.y > y) }
+                      .map { it.a.x + (y - it.a.y) * (it.b.x - it.a.x) / (it.b.y - it.a.y) }.sorted()
+                  var free = xs.chunked(2).filter { it.size == 2 }.map { it[0] to it[1] }
+                  for (e in edges) {
+                      val (lo, hi) = blocked(e, y) ?: continue
+                      free = free.flatMap { (s, t) ->
+                          if (hi <= s || lo >= t) listOf(s to t)
+                          else listOfNotNull((s to lo).takeIf { lo > s }, (hi to t).takeIf { hi < t })
+                      }
+                  }
+                  return free.filter { it.second - it.first >= MIN_LINE }.map { it.first..it.second }
+              }
+
+              /** Intervalo da reta y a menos de [margin] da aresta (reta ∩ cápsula, que é convexa). */
+              private fun blocked(e: Edge, y: Double): Pair<Double, Double>? {
+                  if (y < min(e.a.y, e.b.y) - margin || y > max(e.a.y, e.b.y) + margin) return null
+                  var lo = Double.POSITIVE_INFINITY
+                  var hi = Double.NEGATIVE_INFINITY
+                  fun add(x: Double) { lo = min(lo, x); hi = max(hi, x) }
+                  for (p in listOf(e.a, e.b)) {
+                      val h = margin * margin - (y - p.y).pow(2)
+                      if (h > 0) { add(p.x - sqrt(h)); add(p.x + sqrt(h)) }
+                  }
+                  val d = e.b - e.a
+                  val len = hypot(d.x, d.y)
+                  val n = Vec2(-d.y, d.x) * (margin / len)
+                  val q = listOf(e.a + n, e.b + n, e.b - n, e.a - n)
+                  for (i in 0..3) {
+                      val s = q[i]; val t = q[(i + 1) % 4]
+                      if ((s.y > y) != (t.y > y)) add(s.x + (y - s.y) * (t.x - s.x) / (t.y - s.y))
+                  }
+                  return if (lo < hi) lo to hi else null
+              }
+
+              // ---- Menor caminho interno (grafo de visibilidade nos vértices reentrantes) ----
+
+              private val nodes: List<Vec2> by lazy {
+                  rings.flatMap { r ->
+                      r.indices.flatMap { i ->
+                          val v = r[i]
+                          val d1 = v - r[(i + r.size - 1) % r.size]
+                          val d2 = r[(i + 1) % r.size] - v
+                          val turn = atan2(d1.cross(d2), d1.dot(d2))
+                          if (turn >= 0) emptyList() else {
+                              val k = ceil(-turn / (PI / 6)).toInt()
+                              val step = turn / k
+                              val start = atan2(d1.y, d1.x) + PI / 2
+                              val radius = margin / cos(step / 2) * (1 + 1e-9)
+                              (0 until k).map { j -> (start + step * (j + 0.5)).let { v + Vec2(cos(it), sin(it)) * radius } }
+                          }
+                      }
+                  }.filter { p -> segmentIsClear(p, p) }
+              }
+              private val neighbours = HashMap<Int, List<Int>>()
+              private fun visible(i: Int) = neighbours.getOrPut(i) {
+                  nodes.indices.filter { it != i && segmentIsClear(nodes[i], nodes[it]) }
+              }
+
+              /**
+               * Liga o fim da linha [from] ao início da linha [to] sem sair da área voável, ou devolve
+               * null se não houver ligação. Se o extremo da linha estiver num estreitamento, a rota pode
+               * recuar sobre a própria linha antes de desviar.
+               */
+              fun connect(from: Pair<Vec2, Vec2>, to: Pair<Vec2, Vec2>): List<Vec2>? {
+                  val a = from.second
+                  val b = to.first
+                  if (segmentIsClear(a, b)) return listOf(a, b)
+                  fun samples(p: Vec2, q: Vec2) = (1..15).map { p + (q - p) * (it / 16.0) }
+                  return search(a, b, listOf(a), listOf(b)) ?: search(a, b, listOf(a) + samples(a, from.first), listOf(b) + samples(b, to.second))
+              }
+
+              /** Dijkstra de [a] a [b], saindo por um dos pontos [exits] e chegando por um dos [entries]. */
+              private fun search(a: Vec2, b: Vec2, exits: List<Vec2>, entries: List<Vec2>): List<Vec2>? {
+                  val n = nodes.size
+                  val dist = DoubleArray(n) { Double.POSITIVE_INFINITY }
+                  val prev = IntArray(n) { -1 }
+                  val exit = arrayOfNulls<Vec2>(n)
+                  val pq = PriorityQueue<Pair<Double, Int>>(compareBy { it.first })
+                  var best = Double.POSITIVE_INFINITY
+                  var path: List<Vec2>? = null
+                  for (s in exits) for (t in entries) {
+                      val d = a.distanceTo(s) + s.distanceTo(t) + t.distanceTo(b)
+                      if (d < best && segmentIsClear(s, t)) { best = d; path = listOf(a, s, t, b) }
+                  }
+                  for (i in 0 until n) for (s in exits) {
+                      val d = a.distanceTo(s) + s.distanceTo(nodes[i])
+                      if (d < dist[i] && segmentIsClear(s, nodes[i])) { dist[i] = d; exit[i] = s }
+                  }
+                  for (i in 0 until n) if (dist[i].isFinite()) pq.add(dist[i] to i)
+                  while (pq.isNotEmpty()) {
+                      val (d, i) = pq.poll()
+                      if (d > dist[i]) continue
+                      if (d >= best) break
+                      for (t in entries) {
+                          val total = d + nodes[i].distanceTo(t) + t.distanceTo(b)
+                          if (total < best && segmentIsClear(nodes[i], t)) {
+                              best = total
+                              val chain = generateSequence(i) { prev[it].takeIf { p -> p >= 0 } }.toList().reversed()
+                              path = listOf(a, exit[chain[0]]!!) + chain.map { nodes[it] } + t + b
+                          }
+                      }
+                      for (j in visible(i)) {
+                          val nd = d + nodes[i].distanceTo(nodes[j])
+                          if (nd < dist[j]) { dist[j] = nd; prev[j] = i; pq.add(nd to j) }
+                      }
+                  }
+                  return path?.let { p -> p.filterIndexed { i, v -> i == 0 || v != p[i - 1] } }
+              }
+
+              companion object {
+                  const val EPS = 1e-4
+                  const val MIN_LINE = 1.0
+              }
+          }
+          FIM_ARQ
+          mkdir -p 'DennysMapper/core/planner/src/main/kotlin/br/com/dennysmapper/planner'
+          cat > 'DennysMapper/core/planner/src/main/kotlin/br/com/dennysmapper/planner/SurveyPlanner.kt' <<'FIM_ARQ'
+          package br.com.dennysmapper.planner
+
+          import br.com.dennysmapper.geo.*
+          import kotlin.math.*
+
+          data class SurveyParams(
+              val camera: CameraProfile = CameraProfile.MINI3_12MP,
+              /** Altura acima do ponto de decolagem. Não acompanha o relevo. */
+              val heightM: Double = 100.0,
+              val speedMs: Double = 8.0,
+              val frontalOverlap: Double = 0.75,
+              val sideOverlap: Double = 0.70,
+              /** Azimute das linhas (0 = norte, 90 = leste). null = escolher automaticamente. */
+              val azimuthDeg: Double? = null,
+              /** Distância mínima entre a rota e a borda. Nunca menor que [SurveyPlanner.MIN_MARGIN_M]. */
+              val marginM: Double = 5.0,
+              /** Percorre a mesma rota no sentido contrário. */
+              val reverse: Boolean = false,
+              /** A rota começa no extremo mais próximo deste ponto (com [reverse], termina nele). */
+              val startNear: GeoPoint? = null,
+              /** Tempo de missão que se aceita gastar por bateria. Depende de vento, bateria e reserva. */
+              val usableBatteryMin: Double = 20.0,
+          )
+
+          enum class WaypointKind { LINE_START, LINE_END, TRANSIT }
+          data class Waypoint(val point: GeoPoint, val kind: WaypointKind)
+
+          /** Trecho contínuo e inteiramente contido na área. */
+          data class FlightBlock(val waypoints: List<Waypoint>, val photos: List<GeoPoint>, val lineCount: Int, val distanceM: Double)
+
+          data class SurveyPlan(
+              val blocks: List<FlightBlock>,
+              val geometry: PhotoGeometry,
+              val azimuthDeg: Double,
+              val lineSpacingM: Double,
+              val areaHa: Double,
+              val lineCount: Int,
+              val photoCount: Int,
+              val distanceM: Double,
+              /** Estimativa: não inclui decolagem, ida, volta nem vento. */
+              val estimatedTimeS: Double,
+              val photoIntervalS: Double,
+              val estimatedBatteries: Int,
+              val warnings: List<String>,
+          )
+
+          class PlanningException(message: String) : Exception(message)
+
+          object SurveyPlanner {
+              const val MIN_MARGIN_M = 0.5
+              private const val MAX_VERTICES = 2000
+              private const val MAX_LINES = 2000
+              private const val ACCEL = 2.0
+              private const val TURN_S = 2.0
+
+              private class Seg(val line: Int, val a: Vec2, val b: Vec2)
+
+              fun plan(polygon: GeoPolygon, params: SurveyParams): SurveyPlan {
+                  require(params.speedMs.isFinite() && params.speedMs > 0) { "Velocidade deve ser positiva" }
+                  require(params.marginM.isFinite() && params.marginM >= 0) { "Margem não pode ser negativa" }
+                  require(params.usableBatteryMin > 0) { "Tempo por bateria deve ser positivo" }
+                  val geom = Photogrammetry.compute(params.camera, params.heightM, params.frontalOverlap, params.sideOverlap)
+                  if (polygon.rings.sumOf { it.size } > MAX_VERTICES)
+                      throw PlanningException("Polígono com mais de $MAX_VERTICES vértices: simplifique antes de planejar")
+
+                  val frame = LocalFrame.around(polygon.outer)
+                  val local = polygon.rings.map { r -> r.map(frame::toLocal) }
+                  val margin = max(params.marginM, MIN_MARGIN_M)
+                  if (Region(local, margin).selfIntersects()) throw PlanningException("O polígono se cruza: corrija os vértices")
+
+                  val azimuth = ((params.azimuthDeg ?: bestAzimuth(local[0])) % 360 + 360) % 360
+                  // Eixo x = direção de voo; y = perpendicular à esquerda.
+                  val ux = Vec2(sin(azimuth * PI / 180), cos(azimuth * PI / 180))
+                  val uy = Vec2(-ux.y, ux.x)
+                  fun geo(v: Vec2, alt: Double) = frame.toGeo(ux * v.x + uy * v.y, alt)
+                  val region = Region(local.map { r -> r.map { Vec2(it.dot(ux), it.dot(uy)) } }, margin)
+
+                  val yMin = region.edges.minOf { it.a.y } + margin
+                  val width = region.edges.maxOf { it.a.y } - margin - yMin
+                  if (width <= 0) throw PlanningException("A área é estreita demais para a margem de $margin m")
+                  // Faixas iguais, com espaçamento nunca maior que o exigido pela sobreposição lateral.
+                  val lines = max(1, ceil(width / geom.lineSpacingM - 1e-9).toInt())
+                  if (lines > MAX_LINES) throw PlanningException("A missão teria $lines linhas: aumente a altura ou divida a área")
+                  val spacing = width / lines
+                  val segs = (0 until lines).map { i ->
+                      val y = yMin + (i + 0.5) * spacing
+                      region.scan(y).map { Seg(i, Vec2(it.start, y), Vec2(it.endInclusive, y)) }
+                  }
+                  if (segs.all { it.isEmpty() }) throw PlanningException("Nenhuma linha cabe na área com a margem de $margin m")
+
+                  val start = params.startNear?.let { frame.toLocal(it) }?.let { Vec2(it.dot(ux), it.dot(uy)) }
+                  var routes = order(region, chains(segs), start)
+                  if (params.reverse) routes = routes.reversed().map { r -> r.asReversed().map { it.flipped() } }
+
+                  var time = 0.0
+                  val blocks = routes.map { legs ->
+                      val wps = ArrayList<Waypoint>()
+                      val photos = ArrayList<GeoPoint>()
+                      var dist = 0.0
+                      for (leg in legs) {
+                          for ((p, q) in leg.points.zipWithNext()) {
+                              val d = p.distanceTo(q)
+                              dist += d
+                              time += legTime(d, params.speedMs) + TURN_S
+                          }
+                          if (leg.survey) {
+                              val a = leg.points.first(); val b = leg.points.last()
+                              wps += Waypoint(geo(a, params.heightM), WaypointKind.LINE_START)
+                              wps += Waypoint(geo(b, params.heightM), WaypointKind.LINE_END)
+                              val n = ceil(a.distanceTo(b) / geom.photoSpacingM - 1e-9).toInt().coerceAtLeast(1)
+                              for (i in 0..n) photos += geo(a + (b - a) * (i.toDouble() / n), params.heightM)
+                          } else leg.points.drop(1).dropLast(1).forEach { wps += Waypoint(geo(it, params.heightM), WaypointKind.TRANSIT) }
+                      }
+                      FlightBlock(wps, photos, legs.count { it.survey }, dist)
+                  }
+
+                  val warnings = ArrayList<String>()
+                  val interval = geom.photoSpacingM / params.speedMs
+                  if (params.speedMs > geom.maxSpeedMs + 1e-9) warnings +=
+                      "Velocidade alta demais para a câmera: use no máximo ${"%.1f".format(PT, floor(geom.maxSpeedMs * 10) / 10)} m/s ou reduza a sobreposição frontal."
+                  if (blocks.size > 1) warnings +=
+                      "A área se divide em ${blocks.size} blocos sem ligação interna segura. O deslocamento entre eles sai do polígono e deve ser feito em modo manual."
+                  if (params.marginM < MIN_MARGIN_M) warnings += "Foi aplicada a margem mínima de 0,5 m."
+                  if (params.camera.approximate) warnings += "Dados ópticos aproximados: confira o GSD com uma foto real antes de um trabalho de precisão."
+                  warnings += "Altura relativa à decolagem: em terreno inclinado, a altura real, o GSD e a sobreposição variam."
+                  return SurveyPlan(
+                      blocks, geom, azimuth, spacing, Measure.hectares(polygon), blocks.sumOf { it.lineCount },
+                      blocks.sumOf { it.photos.size }, blocks.sumOf { it.distanceM }, time, interval,
+                      ceil(time / (params.usableBatteryMin * 60)).toInt().coerceAtLeast(1), warnings,
+                  )
+              }
+
+              private val PT = java.util.Locale.forLanguageTag("pt-BR")
+
+              /** Direção que minimiza a largura da área e, portanto, o número de curvas. */
+              private fun bestAzimuth(ring: List<Vec2>): Double {
+                  val hull = hull(ring)
+                  return hull.indices.map { hull[(it + 1) % hull.size] - hull[it] }.minByOrNull { d ->
+                      val n = Vec2(-d.y, d.x) * (1 / hypot(d.x, d.y))
+                      hull.maxOf { it.dot(n) } - hull.minOf { it.dot(n) }
+                  }!!.let { (atan2(it.x, it.y) * 180 / PI + 360) % 180 }
+              }
+
+              private fun hull(pts: List<Vec2>): List<Vec2> {
+                  val s = pts.distinct().sortedWith(compareBy({ it.x }, { it.y }))
+                  fun half(p: List<Vec2>): List<Vec2> {
+                      val h = ArrayList<Vec2>()
+                      for (v in p) {
+                          while (h.size >= 2 && (h[h.size - 1] - h[h.size - 2]).cross(v - h[h.size - 1]) <= 0) h.removeAt(h.size - 1)
+                          h.add(v)
+                      }
+                      return h.dropLast(1)
+                  }
+                  return half(s) + half(s.reversed())
+              }
+
+              /** Agrupa trechos vizinhos em faixas que podem ser voadas em zigue-zague. */
+              private fun chains(lines: List<List<Seg>>): List<List<Seg>> {
+                  fun touch(p: Seg, q: Seg) = p.a.x < q.b.x && q.a.x < p.b.x
+                  val done = ArrayList<MutableList<Seg>>()
+                  var open = HashMap<Seg, MutableList<Seg>>()
+                  for ((i, line) in lines.withIndex()) {
+                      val before = if (i == 0) emptyList() else lines[i - 1]
+                      val next = HashMap<Seg, MutableList<Seg>>()
+                      for (s in line) {
+                          val up = before.filter { touch(it, s) }
+                          val chain = if (up.size == 1 && line.count { touch(it, up[0]) } == 1) open[up[0]]!!
+                          else ArrayList<Seg>().also { done += it }
+                          chain += s
+                          next[s] = chain
+                      }
+                      open = next
+                  }
+                  return done
+              }
+
+              private class Leg(val points: List<Vec2>, val survey: Boolean) { fun flipped() = Leg(points.reversed(), survey) }
+
+              /** As quatro formas de percorrer uma faixa. */
+              private fun variants(c: List<Seg>) = listOf(c, c.reversed()).flatMap { o ->
+                  listOf(0, 1).map { k -> o.mapIndexed { i, s -> if ((i + k) % 2 == 0) s.a to s.b else s.b to s.a } }
+              }
+
+              /** Heurística do vizinho mais próximo, sempre por caminhos internos à área. */
+              private fun order(region: Region, chains: List<List<Seg>>, start: Vec2?): List<List<Leg>> {
+                  val left = chains.toMutableList()
+                  val routes = ArrayList<MutableList<Leg>>()
+                  var last: Pair<Vec2, Vec2>? = null
+                  while (left.isNotEmpty()) {
+                      var pick: Triple<List<Seg>, List<Pair<Vec2, Vec2>>, List<Vec2>?>? = null
+                      last?.let { line ->
+                          val from = line.second
+                          var best = Double.POSITIVE_INFINITY
+                          for (c in left) for (v in variants(c)) {
+                              if (from.distanceTo(v[0].first) >= best) continue
+                              val p = region.connect(line, v[0]) ?: continue
+                              val d = p.zipWithNext { a, b -> a.distanceTo(b) }.sum()
+                              if (d < best) { best = d; pick = Triple(c, v, p) }
+                          }
+                      }
+                      if (pick == null) {
+                          val opts = left.flatMap { c -> variants(c).map { c to it } }
+                          val (c, v) = if (start == null) opts[0] else opts.minByOrNull { start.distanceTo(it.second[0].first) }!!
+                          pick = Triple(c, v, null)
+                          routes += ArrayList<Leg>()
+                      }
+                      val (c, v, p) = pick!!
+                      left.remove(c)
+                      val route = routes.last()
+                      if (p != null) route += Leg(p, false)
+                      v.forEachIndexed { i, (a, b) ->
+                          if (i > 0) {
+                              val path = region.connect(last!!, a to b)
+                              // Trechos vizinhos podem ficar separados por um estreitamento menor que a margem.
+                              if (path == null) routes += ArrayList<Leg>() else routes.last() += Leg(path, false)
+                          }
+                          routes.last() += Leg(listOf(a, b), true)
+                          last = a to b
+                      }
+                  }
+                  return routes
+              }
+
+              /** Perfil trapezoidal: acelera, mantém e para em cada vértice. */
+              private fun legTime(d: Double, v: Double) = if (d >= v * v / ACCEL) d / v + v / ACCEL else 2 * sqrt(d / ACCEL)
+          }
+          FIM_ARQ
+          mkdir -p 'DennysMapper/core/planner/src/test/kotlin/br/com/dennysmapper/planner'
+          cat > 'DennysMapper/core/planner/src/test/kotlin/br/com/dennysmapper/planner/PlannerTest.kt' <<'FIM_ARQ'
+          package br.com.dennysmapper.planner
+
+          import br.com.dennysmapper.geo.*
+          import org.junit.Assert.*
+          import org.junit.Test
+          import kotlin.math.*
+          import kotlin.random.Random
+
+          class PlannerTest {
+              private val f = LocalFrame(GeoPoint(-15.8, -47.9))
+              private fun poly(vararg v: Pair<Int, Int>) = GeoPolygon(v.map { f.toGeo(Vec2(it.first.toDouble(), it.second.toDouble())) })
+              private val rect = poly(0 to 0, 600 to 0, 600 to 300, 0 to 300)
+
+              @Test fun fotogrametriaMini3A100m() {
+                  val g = Photogrammetry.compute(CameraProfile.MINI3_12MP, 100.0, 0.75, 0.70)
+                  assertEquals(3.571, g.gsdCm, 0.001)
+                  assertEquals(142.857, g.footprintAcrossM, 0.001)
+                  assertEquals(107.143, g.footprintAlongM, 0.001)
+                  assertEquals(26.786, g.photoSpacingM, 0.001)
+                  assertEquals(42.857, g.lineSpacingM, 0.001)
+                  assertEquals(13.393, g.maxSpeedMs, 0.001)
+                  assertEquals(100.0, Photogrammetry.heightForGsd(CameraProfile.MINI3_12MP, g.gsdCm), 1e-9)
+              }
+
+              @Test fun retanguloEscolheOLadoLongo() {
+                  val p = SurveyPlanner.plan(rect, SurveyParams())
+                  assertEquals(90.0, p.azimuthDeg, 0.01)
+                  assertEquals(18.0, p.areaHa, 0.001)
+                  assertEquals(7, p.lineCount) // (300 - 10) / 42,86 = 6,8
+                  assertTrue(p.lineSpacingM <= p.geometry.lineSpacingM + 1e-9)
+                  assertEquals(7 * 590.0 + 290.0 * 6 / 7, p.distanceM, 0.5)
+                  assertEquals(7 * 24, p.photoCount) // 590 / 26,79 -> 23 vãos
+              }
+
+              @Test fun inverterMantemARota() {
+                  val a = SurveyPlanner.plan(rect, SurveyParams()); val b = SurveyPlanner.plan(rect, SurveyParams(reverse = true))
+                  assertEquals(a.distanceM, b.distanceM, 1e-6)
+                  assertEquals(a.blocks[0].waypoints.map { it.point }, b.blocks[0].waypoints.map { it.point }.reversed())
+                  assertEquals(WaypointKind.LINE_START, b.blocks[0].waypoints[0].kind)
+                  assertEquals(a.blocks[0].photos.size, b.blocks[0].photos.size)
+              }
+
+              @Test fun pontoInicialEhRespeitado() {
+                  for (c in rect.outer) {
+                      val s = SurveyPlanner.plan(rect, SurveyParams(startNear = c)).blocks[0].waypoints[0].point
+                      assertTrue(Measure.distanceM(s, c) < 40)
+                  }
+              }
+
+              @Test fun areaEmUContornaPorDentro() {
+                  val u = poly(0 to 0, 500 to 0, 500 to 500, 350 to 500, 350 to 150, 150 to 150, 150 to 500, 0 to 500)
+                  for (az in listOf(0.0, 45.0, 90.0)) {
+                      val p = SurveyPlanner.plan(u, SurveyParams(azimuthDeg = az, marginM = 10.0))
+                      assertEquals(1, p.blocks.size)
+                      assertContained(u, p, 10.0)
+                  }
+              }
+
+              @Test fun partesIsoladasViramBlocos() {
+                  // Dois talhões ligados por um corredor de 10 m, estreito demais para a margem de 10 m.
+                  val h = poly(0 to 0, 200 to 0, 200 to 95, 400 to 95, 400 to 0, 600 to 0, 600 to 200, 400 to 200, 400 to 105, 200 to 105, 200 to 200, 0 to 200)
+                  val p = SurveyPlanner.plan(h, SurveyParams(marginM = 10.0))
+                  assertEquals(2, p.blocks.size)
+                  assertTrue(p.warnings.any { it.contains("2 blocos") })
+                  assertContained(h, p, 10.0)
+              }
+
+              @Test fun poligonosAleatoriosNuncaSaemDaArea() {
+                  val r = Random(42)
+                  var concave = 0
+                  repeat(300) {
+                      val n = r.nextInt(3, 14)
+                      val ring = (0 until n).map { i ->
+                          val a = 2 * PI * (i + r.nextDouble(0.0, 0.8)) / n; val d = r.nextDouble(80.0, 600.0)
+                          f.toGeo(Vec2(cos(a) * d, sin(a) * d))
+                      }
+                      // Todo anel estrelado em torno da origem com vãos < 180° contém a origem; o furo a envolve.
+                      val hole = if (n > 8 && r.nextBoolean()) listOf((0 until 5).map { i -> f.toGeo(Vec2(cos(i * 1.2566) * 15, sin(i * 1.2566) * 15)) }) else emptyList()
+                      val g = GeoPolygon(ring, hole)
+                      val m = r.nextDouble(0.0, 20.0)
+                      val p = try { SurveyPlanner.plan(g, SurveyParams(heightM = r.nextDouble(30.0, 120.0), azimuthDeg = if (r.nextBoolean()) r.nextDouble(0.0, 360.0) else null, marginM = m)) } catch (e: PlanningException) { return@repeat }
+                      if (p.blocks.any { b -> b.waypoints.any { it.kind == WaypointKind.TRANSIT } }) concave++
+                      assertContained(g, p, max(m, SurveyPlanner.MIN_MARGIN_M))
+                  }
+                  assertTrue("poucos casos com desvio interno: $concave", concave > 20)
+              }
+
+              @Test fun poligonoCruzadoEhRecusado() {
+                  try { SurveyPlanner.plan(poly(0 to 0, 200 to 200, 200 to 0, 0 to 200), SurveyParams()); fail() } catch (e: PlanningException) { assertTrue(e.message!!.contains("cruza")) }
+              }
+
+              @Test fun velocidadeAcimaDaCameraAvisa() {
+                  val p = SurveyPlanner.plan(rect, SurveyParams(heightM = 40.0, frontalOverlap = 0.8, speedMs = 8.0))
+                  assertTrue(p.warnings.first().contains("4,2 m/s"))
+              }
+
+              /** Verificação independente do planejador: amostra a rota a cada 2 m. */
+              private fun assertContained(g: GeoPolygon, p: SurveyPlan, margin: Double) {
+                  val rings = g.rings.map { r -> r.map(f::toLocal) }
+                  for (b in p.blocks) b.waypoints.map { f.toLocal(it.point) }.zipWithNext { s, t ->
+                      val n = ceil(s.distanceTo(t) / 2).toInt().coerceAtLeast(1)
+                      for (i in 0..n) {
+                          val q = s + (t - s) * (i.toDouble() / n)
+                          var inside = false; var d = Double.MAX_VALUE
+                          for (r in rings) for (k in r.indices) {
+                              val a = r[k]; val c = r[(k + 1) % r.size]
+                              if ((a.y > q.y) != (c.y > q.y) && q.x < (c.x - a.x) * (q.y - a.y) / (c.y - a.y) + a.x) inside = !inside
+                              val e = c - a; val u = ((q - a).dot(e) / e.dot(e)).coerceIn(0.0, 1.0)
+                              d = min(d, q.distanceTo(a + e * u))
+                          }
+                          assertTrue("rota fora da área", inside)
+                          assertTrue("margem violada: $d < $margin", d >= margin - 0.01)
+                      }
+                  }
+              }
+          }
+          FIM_ARQ
+          mkdir -p 'DennysMapper/gradle'
+          cat > 'DennysMapper/gradle/libs.versions.toml' <<'FIM_ARQ'
+          [versions]
+          agp = "8.10.1"
+          kotlin = "2.0.21"
+          composeBom = "2024.12.01"
+          activity = "1.9.3"
+          lifecycle = "2.8.7"
+          serialization = "1.6.2"
+          coroutines = "1.8.1"
+          junit = "4.13.2"
+
+          [libraries]
+          compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
+          compose-ui = { module = "androidx.compose.ui:ui" }
+          compose-foundation = { module = "androidx.compose.foundation:foundation" }
+          compose-material3 = { module = "androidx.compose.material3:material3" }
+          activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity" }
+          lifecycle-viewmodel-compose = { module = "androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "lifecycle" }
+          serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
+          coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
+          junit = { module = "junit:junit", version.ref = "junit" }
+
+          [plugins]
+          android-application = { id = "com.android.application", version.ref = "agp" }
+          kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
+          kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
+          kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+          FIM_ARQ
+      - name: Compilar
+        shell: bash
+        run: |
+          cd DennysMapper
+          gradle test :app:assembleDebug 2>&1 | tee ../log.txt
+      - name: Mostrar erros
+        if: failure()
+        shell: bash
+        run: |
+          grep -E -A6 "^e: |FAILED|went wrong|error:" log.txt | head -80 >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dennys-mapper-debug
+          path: DennysMapper/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
