@@ -1,15 +1,20 @@
-name: APK de teste
+name: Dennys Mapper 0.3.0
 on:
   push:
+    branches: [main]
+    paths: [".github/workflows/apk.yml"]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
+    name: Compilar e conferir
     runs-on: ubuntu-latest
     env:
       DJI_APP_KEY: ${{ secrets.DJI_APP_KEY }}
+      GH_TOKEN: ${{ github.token }}
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/cache@v4
         with:
           path: ~/.android/debug.keystore
@@ -24,6 +29,7 @@ jobs:
       - name: Criar os arquivos do projeto
         shell: bash
         run: |
+          rm -rf DennysMapper
           mkdir -p 'DennysMapper/'
           cat > 'DennysMapper/.gitignore' <<'FIM_ARQ'
           .gradle/
@@ -40,7 +46,7 @@ jobs:
           cat > 'DennysMapper/README.md' <<'FIM_ARQ'
           # Dennys Mapper
 
-          Planejamento de mapeamento aéreo para Android, offline, com foco agrícola. Versão 0.2.0.
+          Planejamento de mapeamento aéreo para Android, offline, com foco agrícola. Versão 0.3.0.
 
           > A integração DJI usa a SDK oficial e exige uma App Key (ver `docs/ARQUITETURA.md`). Ela ainda não foi testada com o drone real.
 
@@ -126,8 +132,8 @@ jobs:
                   // API 28: o leitor de Shapefile usa métodos de ByteBuffer ausentes antes dela.
                   minSdk = 28
                   targetSdk = 35
-                  versionCode = 2
-                  versionName = "0.2.0"
+                  versionCode = 4
+                  versionName = "0.3.0"
 
                   // App Key da DJI: criada em developer.dji.com para o pacote br.com.dennysmapper.
                   // Fica fora do código, na variável de ambiente (ou segredo do GitHub) DJI_APP_KEY.
@@ -200,8 +206,8 @@ jobs:
                   android:name=".App"
                   android:allowBackup="true"
                   android:extractNativeLibs="true"
-                  android:icon="@mipmap/ic_launcher"
-                  android:label="@string/app_name"
+                  android:icon="@mipmap/dennys_launcher"
+                  android:label="Dennys Mapper"
                   android:requestLegacyExternalStorage="true"
                   android:supportsRtl="true"
                   android:theme="@android:style/Theme.Material.NoActionBar">
@@ -214,6 +220,7 @@ jobs:
                       android:name=".MainActivity"
                       android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|density"
                       android:exported="true"
+                      android:label="Dennys Mapper"
                       android:launchMode="singleTask"
                       android:windowSoftInputMode="adjustResize">
                       <intent-filter>
@@ -243,17 +250,47 @@ jobs:
 
           import android.app.Application
           import android.content.Context
+          import android.os.Handler
+          import android.os.Looper
+          import br.com.dennysmapper.drone.DroneLink
+          import br.com.dennysmapper.drone.UnavailableDrone
+          import br.com.dennysmapper.drone.dji.DjiBootstrap
           import br.com.dennysmapper.drone.dji.DjiLink
 
           class App : Application() {
+              lateinit var crashLog: CrashLog
+                  private set
+              lateinit var drone: DroneLink
+                  private set
+              private var sdkError: String? = null
+
               override fun attachBaseContext(base: Context) {
                   super.attachBaseContext(base)
-                  DjiLink.install(this)
+                  crashLog = CrashLog(base)
+                  val mainProcess = getProcessName() == base.packageName
+                  if (mainProcess) {
+                      crashLog.install()
+                      if (crashLog.startupWasInterrupted()) {
+                          // Abre sem a DJI desta vez, para o app não entrar em ciclo de falhas; a próxima abertura tenta de novo.
+                          crashLog.recordInterruptedStartup()
+                          crashLog.markStarted()
+                          sdkError = "A SDK da DJI falhou na última abertura. O planejamento funciona; feche e abra o app para tentar de novo."
+                          return
+                      }
+                      crashLog.markStarting()
+                  }
+                  sdkError = DjiBootstrap.install(this)
               }
 
               override fun onCreate() {
                   super.onCreate()
-                  DjiLink.start(this, BuildConfig.HAS_DJI_KEY)
+                  val error = sdkError
+                  drone = if (error != null) UnavailableDrone(error) else try {
+                      DjiLink.also { if (getProcessName() == packageName) it.start(this, BuildConfig.HAS_DJI_KEY) }
+                  } catch (e: Throwable) {
+                      UnavailableDrone("A SDK da DJI não iniciou: ${e.message ?: e.javaClass.simpleName}")
+                  }
+                  Handler(Looper.getMainLooper()).postDelayed({ crashLog.markStarted() }, 10_000)
               }
           }
           FIM_ARQ
@@ -274,7 +311,6 @@ jobs:
           import br.com.dennysmapper.drone.MissionEnvelope
           import br.com.dennysmapper.drone.SafetyGate
           import br.com.dennysmapper.drone.SafetyLimits
-          import br.com.dennysmapper.drone.dji.DjiLink
           import br.com.dennysmapper.geo.GeoPoint
           import br.com.dennysmapper.geo.Measure
           import br.com.dennysmapper.geo.PolygonEditor
@@ -326,7 +362,7 @@ jobs:
           class AppViewModel(app: Application) : AndroidViewModel(app) {
               private val _state = MutableStateFlow(UiState())
               val state = _state.asStateFlow()
-              val drone: DroneLink = DjiLink
+              val drone: DroneLink = (app as App).drone
               private val prefs = app.getSharedPreferences("ajustes", Context.MODE_PRIVATE)
               private val areasFile = SafeFile(File(app.filesDir, "areas.geojson"))
               private val missionsFile = SafeFile(File(app.filesDir, "missoes.geojson"))
@@ -542,11 +578,63 @@ jobs:
           }
           FIM_ARQ
           mkdir -p 'DennysMapper/app/src/main/kotlin/br/com/dennysmapper/app'
+          cat > 'DennysMapper/app/src/main/kotlin/br/com/dennysmapper/app/CrashLog.kt' <<'FIM_ARQ'
+          package br.com.dennysmapper.app
+
+          import android.app.ActivityManager
+          import android.app.ApplicationExitInfo
+          import android.content.Context
+          import android.os.Build
+          import android.util.Log
+          import java.io.File
+
+          /** Guarda o motivo de um fechamento para mostrar na próxima abertura. Nada é enviado para fora do aparelho. */
+          class CrashLog(private val context: Context) {
+              private val report = File(context.filesDir, "falha.txt")
+              private val starting = File(context.filesDir, "iniciando")
+
+              fun install() {
+                  val previous = Thread.getDefaultUncaughtExceptionHandler()
+                  Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+                      runCatching { report.writeText("Fase: ${thread.name}\n${Log.getStackTraceString(error).ifBlank { error.toString() }}".take(12_000)) }
+                      previous?.uncaughtException(thread, error)
+                  }
+              }
+
+              /** true se a abertura anterior morreu antes de terminar, mesmo por falha nativa, que não gera exceção. */
+              fun startupWasInterrupted() = starting.exists()
+              fun markStarting() { runCatching { starting.writeText("1") } }
+              fun markStarted() { starting.delete() }
+
+              fun pending(): String? = if (!report.exists()) null else runCatching {
+                  val header = "Dennys Mapper ${BuildConfig.VERSION_NAME} · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) · ${Build.MANUFACTURER} ${Build.MODEL}"
+                  listOfNotNull(header, lastExit(), report.readText()).joinToString("\n\n")
+              }.getOrNull()
+
+              fun clear() { report.delete() }
+
+              /** Registra uma falha sem exceção, como a de uma biblioteca nativa. */
+              fun recordInterruptedStartup() { if (!report.exists()) runCatching { report.writeText("O app fechou enquanto a SDK da DJI iniciava, sem gerar exceção.") } }
+
+              private fun lastExit(): String? {
+                  if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+                  val info: ApplicationExitInfo = context.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, 1).firstOrNull() ?: return null
+                  return "Saída: motivo ${info.reason}, status ${info.status}, ${info.description ?: "sem descrição"}"
+              }
+          }
+          FIM_ARQ
+          mkdir -p 'DennysMapper/app/src/main/kotlin/br/com/dennysmapper/app'
           cat > 'DennysMapper/app/src/main/kotlin/br/com/dennysmapper/app/MainActivity.kt' <<'FIM_ARQ'
           package br.com.dennysmapper.app
 
           import android.Manifest
+          import android.content.ClipData
+          import android.content.ClipboardManager
           import android.os.Bundle
+          import android.widget.Button
+          import android.widget.LinearLayout
+          import android.widget.ScrollView
+          import android.widget.TextView
           import androidx.activity.ComponentActivity
           import androidx.activity.compose.setContent
           import androidx.activity.enableEdgeToEdge
@@ -557,13 +645,40 @@ jobs:
 
           class MainActivity : ComponentActivity() {
               private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {}
+              private val crashLog get() = (application as App).crashLog
 
               override fun onCreate(savedInstanceState: Bundle?) {
                   super.onCreate(savedInstanceState)
+                  val failure = crashLog.pending()
+                  if (failure != null) return showFailure(failure)
                   enableEdgeToEdge()
                   // A SDK da DJI usa a localização do aparelho; sem ela o planejamento continua funcionando.
                   if (savedInstanceState == null) permissions.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
                   setContent { MaterialTheme(colorScheme = AppColors) { AppShell() } }
+              }
+
+              /** Sair do app logo após abrir é normal e não conta como falha. */
+              override fun onStop() {
+                  super.onStop()
+                  crashLog.markStarted()
+              }
+
+              /** Usa telas básicas do Android, para funcionar mesmo que o problema esteja na interface do app. */
+              private fun showFailure(text: String) {
+                  val pad = (20 * resources.displayMetrics.density).toInt()
+                  val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, pad * 3, pad, pad * 3) }
+                  column.addView(TextView(this).apply { textSize = 20f; this.text = "O app fechou por causa de um erro" })
+                  column.addView(TextView(this).apply { textSize = 15f; this.text = "Copie o texto abaixo e envie ao Claude para corrigir." })
+                  column.addView(Button(this).apply {
+                      this.text = "Copiar erro"
+                      setOnClickListener {
+                          getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Erro do Dennys Mapper", text))
+                          this.text = "Copiado"
+                      }
+                  })
+                  column.addView(Button(this).apply { this.text = "Continuar"; setOnClickListener { crashLog.clear(); recreate() } })
+                  column.addView(TextView(this).apply { textSize = 12f; setTextIsSelectable(true); this.text = text })
+                  setContentView(ScrollView(this).apply { addView(column) })
               }
           }
           FIM_ARQ
@@ -830,8 +945,8 @@ jobs:
           import kotlinx.coroutines.delay
 
           enum class Tab(val label: String, @DrawableRes val icon: Int) {
-              HOME("Início", R.drawable.ic_home), FLY("Voar", R.drawable.ic_fly), MISSIONS("Missões", R.drawable.ic_missions),
-              MAPS("Mapas", R.drawable.ic_map), SETTINGS("Ajustes", R.drawable.ic_settings),
+              HOME("Início", R.drawable.dennys_home), FLY("Voar", R.drawable.dennys_fly), MISSIONS("Missões", R.drawable.dennys_missions),
+              MAPS("Mapas", R.drawable.dennys_map), SETTINGS("Ajustes", R.drawable.dennys_settings),
           }
 
           @Composable
@@ -1951,7 +2066,6 @@ jobs:
           import br.com.dennysmapper.app.UiState
           import br.com.dennysmapper.drone.DroneState
           import br.com.dennysmapper.drone.SdkPhase
-          import br.com.dennysmapper.drone.dji.DjiLink
 
           @Composable
           fun SettingsScreen(vm: AppViewModel, s: UiState, d: DroneState) = ScrollScreen {
@@ -1971,7 +2085,7 @@ jobs:
                       "Sinal" to (d.signalPercent?.let { "$it%" } ?: "—"),
                       "Modo de voo" to (d.flightMode ?: "—"),
                   ))
-                  if (d.sdk == SdkPhase.FAILED) GlassButton("Tentar registrar de novo", Modifier.padding(top = 12.dp)) { DjiLink.register() }
+                  if (d.sdk == SdkPhase.FAILED) GlassButton("Tentar registrar de novo", Modifier.padding(top = 12.dp)) { vm.drone.reconnect() }
               }
               Glass(Modifier.fillMaxWidth()) {
                   Title("Como conectar")
@@ -2005,14 +2119,14 @@ jobs:
           }
           FIM_ARQ
           mkdir -p 'DennysMapper/app/src/main/res/drawable'
-          cat > 'DennysMapper/app/src/main/res/drawable/ic_fly.xml' <<'FIM_ARQ'
+          cat > 'DennysMapper/app/src/main/res/drawable/dennys_fly.xml' <<'FIM_ARQ'
           <vector xmlns:android="http://schemas.android.com/apk/res/android"
               android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
               <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.7" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M12,3 L19,20 L12,16 L5,20 Z" />
           </vector>
           FIM_ARQ
           mkdir -p 'DennysMapper/app/src/main/res/drawable'
-          cat > 'DennysMapper/app/src/main/res/drawable/ic_foreground.xml' <<'FIM_ARQ'
+          cat > 'DennysMapper/app/src/main/res/drawable/dennys_foreground.xml' <<'FIM_ARQ'
           <vector xmlns:android="http://schemas.android.com/apk/res/android"
               android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
               <path android:strokeColor="#F2B84B" android:strokeWidth="3" android:pathData="M34,38 L70,32 L76,70 L40,76 Z" />
@@ -2021,43 +2135,43 @@ jobs:
           </vector>
           FIM_ARQ
           mkdir -p 'DennysMapper/app/src/main/res/drawable'
-          cat > 'DennysMapper/app/src/main/res/drawable/ic_home.xml' <<'FIM_ARQ'
+          cat > 'DennysMapper/app/src/main/res/drawable/dennys_home.xml' <<'FIM_ARQ'
           <vector xmlns:android="http://schemas.android.com/apk/res/android"
               android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
               <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.7" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M4,11 L12,4 L20,11 V20 H14.5 V14.5 H9.5 V20 H4 Z" />
           </vector>
           FIM_ARQ
           mkdir -p 'DennysMapper/app/src/main/res/drawable'
-          cat > 'DennysMapper/app/src/main/res/drawable/ic_map.xml' <<'FIM_ARQ'
+          cat > 'DennysMapper/app/src/main/res/drawable/dennys_map.xml' <<'FIM_ARQ'
           <vector xmlns:android="http://schemas.android.com/apk/res/android"
               android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
               <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.7" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M4,6 L9,4 L15,6 L20,4 V18 L15,20 L9,18 L4,20 Z M9,4 V18 M15,6 V20" />
           </vector>
           FIM_ARQ
           mkdir -p 'DennysMapper/app/src/main/res/drawable'
-          cat > 'DennysMapper/app/src/main/res/drawable/ic_missions.xml' <<'FIM_ARQ'
+          cat > 'DennysMapper/app/src/main/res/drawable/dennys_missions.xml' <<'FIM_ARQ'
           <vector xmlns:android="http://schemas.android.com/apk/res/android"
               android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
               <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.7" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M5,20 V6 M5,6 C5,3 10,3 10,6 V17 C10,20 15,20 15,17 V6 C15,3 20,3 20,6 V20" />
           </vector>
           FIM_ARQ
           mkdir -p 'DennysMapper/app/src/main/res/drawable'
-          cat > 'DennysMapper/app/src/main/res/drawable/ic_settings.xml' <<'FIM_ARQ'
+          cat > 'DennysMapper/app/src/main/res/drawable/dennys_settings.xml' <<'FIM_ARQ'
           <vector xmlns:android="http://schemas.android.com/apk/res/android"
               android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
               <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.7" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M4,7 H11 M15,7 H20 M4,17 H8 M12,17 H20 M13,5 V9 M10,15 V19" />
           </vector>
           FIM_ARQ
           mkdir -p 'DennysMapper/app/src/main/res/mipmap-anydpi'
-          cat > 'DennysMapper/app/src/main/res/mipmap-anydpi/ic_launcher.xml' <<'FIM_ARQ'
+          cat > 'DennysMapper/app/src/main/res/mipmap-anydpi/dennys_launcher.xml' <<'FIM_ARQ'
           <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-              <background android:drawable="@color/icon_bg" />
-              <foreground android:drawable="@drawable/ic_foreground" />
+              <background android:drawable="@color/dennys_icon_bg" />
+              <foreground android:drawable="@drawable/dennys_foreground" />
           </adaptive-icon>
           FIM_ARQ
           mkdir -p 'DennysMapper/app/src/main/res/values'
-          cat > 'DennysMapper/app/src/main/res/values/strings.xml' <<'FIM_ARQ'
-          <resources><string name="app_name">Dennys Mapper</string><color name="icon_bg">#0F1614</color></resources>
+          cat > 'DennysMapper/app/src/main/res/values/dennys.xml' <<'FIM_ARQ'
+          <resources><color name="dennys_icon_bg">#0F1614</color></resources>
           FIM_ARQ
           mkdir -p 'DennysMapper/app/src/test/kotlin/br/com/dennysmapper/app'
           cat > 'DennysMapper/app/src/test/kotlin/br/com/dennysmapper/app/CodecTest.kt' <<'FIM_ARQ'
@@ -2202,6 +2316,7 @@ jobs:
           cat > 'DennysMapper/core/drone-api/src/main/kotlin/br/com/dennysmapper/drone/DroneLink.kt' <<'FIM_ARQ'
           package br.com.dennysmapper.drone
 
+          import kotlinx.coroutines.flow.MutableStateFlow
           import kotlinx.coroutines.flow.StateFlow
 
           enum class SdkPhase { OFF, STARTING, REGISTERED, FAILED }
@@ -2254,6 +2369,8 @@ jobs:
           /** Fronteira entre o app e o fabricante. Não há comando de voo automático aqui: a rota é pilotada manualmente. */
           interface DroneLink {
               val state: StateFlow<DroneState>
+              /** Tenta registrar a SDK de novo. */
+              fun reconnect()
               fun takePhoto(done: CommandResult)
               fun startInterval(seconds: Double, done: CommandResult)
               fun stopInterval(done: CommandResult)
@@ -2265,6 +2382,21 @@ jobs:
               /** [surface] é um android.view.Surface. */
               fun attachVideo(surface: Any, width: Int, height: Int)
               fun detachVideo(surface: Any)
+          }
+
+          /** Usado quando a SDK do fabricante não pôde ser carregada: o planejamento segue e todo comando é recusado. */
+          class UnavailableDrone(private val reason: String) : DroneLink {
+              override val state: StateFlow<DroneState> = MutableStateFlow(DroneState(sdk = SdkPhase.FAILED, sdkMessage = reason))
+              override fun reconnect() = Unit
+              override fun takePhoto(done: CommandResult) = done(reason)
+              override fun startInterval(seconds: Double, done: CommandResult) = done(reason)
+              override fun stopInterval(done: CommandResult) = done(reason)
+              override fun setRecording(on: Boolean, done: CommandResult) = done(reason)
+              override fun setGimbalPitch(degrees: Double, done: CommandResult) = done(reason)
+              override fun startReturnHome(done: CommandResult) = done(reason)
+              override fun stopReturnHome(done: CommandResult) = done(reason)
+              override fun attachVideo(surface: Any, width: Int, height: Int) = Unit
+              override fun detachVideo(surface: Any) = Unit
           }
           FIM_ARQ
           mkdir -p 'DennysMapper/core/drone-api/src/test/kotlin/br/com/dennysmapper/drone'
@@ -4225,6 +4357,116 @@ jobs:
               }
           }
           FIM_ARQ
+          mkdir -p 'DennysMapper/docs'
+          cat > 'DennysMapper/docs/ANALISE_TECNICA.md' <<'FIM_ARQ'
+          # Análise técnica
+
+          Consulta em 29/12/2026. Versão atual do SDK: DJI Mobile SDK (MSDK) V5 5.21.0.
+
+          ## 1. DJI Mini 3
+
+          | Função | Situação | Base |
+          |---|---|---|
+          | Controle RC-N1 + celular Android | Suportado | Lista da DJI: aeronave 01.00.05.00, RC-N1 04.16.05.00 |
+          | Controle DJI RC (com tela) | **Fora da lista** | A DJI diz que combinações não listadas não são suportadas |
+          | Missão Waypoint nativa | **Não existe** | FAQ e suporte da DJI |
+          | Virtual Stick | Suportado | Suporte da DJI; comandos entre 5 e 25 Hz |
+          | Posição, altitude, modo de voo | Suportado | Suporte da DJI |
+          | Bateria, satélites, conexão, câmera, RTH, simulador | A confirmar no aparelho | Interfaces existem no MSDK; falta validar neste modelo |
+          | Foto temporizada | 2 s em JPEG, 5 s em JPEG+RAW, 12 MP | Especificação da DJI |
+
+          **Consequência:** a rota automática é possível, mas quem voa é o celular, que envia comandos de velocidade
+          várias vezes por segundo. Se o app travar ou o enlace cair, a missão para. Isso é diferente de um drone com
+          Waypoint nativo, que guarda a missão a bordo.
+
+          ## 2. Riscos
+
+          | Risco | Tratamento |
+          |---|---|
+          | Perda de enlace ou travamento em voo | Testar o comportamento real no simulador e em voo baixo antes de liberar; watchdog; RTH configurado antes da decolagem |
+          | Celular suspende o app | Serviço em primeiro plano, tela ligada e aviso de economia de bateria |
+          | Mini 3 sem sensor de obstáculo frontal | Altura mínima com folga sobre árvores, torres e fios; confirmação do piloto |
+          | Relevo | A altura é relativa à decolagem. Seguir o terreno exige modelo de elevação offline (evolução futura) |
+          | GNSS sem RTK | Precisão de metros: sem pontos de controle, o ortomosaico serve para visualizar e medir, não para georreferenciamento de imóvel |
+          | Obturador eletrônico | Pode distorcer em velocidade alta; limitar a velocidade |
+          | SDK pode mudar ou deixar de aceitar o modelo | SDK isolado em `:drone:dji`; o resto do app não depende dele |
+          | Mapas offline | Google e Esri não permitem baixar livremente. Usar fonte cuja licença permita, ou MBTiles/ortomosaico do próprio usuário |
+          | Espaço aéreo | O app não substitui a consulta ao DECEA/SARPAS nem traz zonas atualizadas |
+
+          ## 3. Decisões
+
+          - **Núcleo em Kotlin puro**, sem Android: geometria, planejador, GIS e segurança são testados fora do aparelho.
+          - **Leitor de Shapefile próprio**: evita GDAL/GeoTools, pesados ou problemáticos no Android.
+          - **Datum antigo é recusado** (SAD69, Córrego Alegre): aceitar sem transformar deslocaria o talhão dezenas de metros.
+          - **Margem calculada de forma exata**, sem encolher o polígono: rota correta em talhões recortados e com furos.
+          - **Dado de telemetria ausente bloqueia** o início da missão.
+
+          ## 4. Plano para o voo automático (Etapa 9)
+
+          1. Registrar o app na DJI (App Key vinculada a `br.com.dennysmapper`) e ler telemetria, sem comandar.
+          2. Navegação assistida: rota, desvio lateral e fotos na tela; o piloto voa. É também a alternativa se o passo 3 não for seguro.
+          3. Virtual Stick no simulador, com perda de enlace, bateria baixa e retomada de controle pelo piloto.
+          4. Voo real baixo, em área aberta, com o piloto pronto para assumir. Só então uma missão completa.
+
+          ## Fontes
+
+          - https://developer.dji.com/doc/mobile-sdk-tutorial/en/ (versões e firmwares)
+          - https://github.com/dji-sdk/Mobile-SDK-Android-V5/issues/654 (combinações aceitas)
+          - https://sdk-forum.dji.net/hc/en-us/articles/19091696603289-Do-DJI-MINI-3-and-DJI-MINI-3-PRO-support-airline-flight- (sem Waypoint)
+          - https://sdk-forum.dji.net/hc/en-us/community/posts/19983120681113-Mini-3-and-Mini-3-Pro-MSDK-Support (Virtual Stick)
+          - https://sdk-forum.dji.net/hc/en-us/community/posts/30560252989593/comments/30659468801945 (5 a 25 Hz)
+          - https://www.dji.com/ph/support/product/mini-3 (câmera)
+          FIM_ARQ
+          mkdir -p 'DennysMapper/docs'
+          cat > 'DennysMapper/docs/ARQUITETURA.md' <<'FIM_ARQ'
+          # Arquitetura (versão 0.3.0)
+
+          ```
+          :app ─┬─ :core:planner ─── :core:geo
+                ├─ :core:gis-io ──── :core:geo
+                └─ :drone:dji ────── :core:drone-api
+          ```
+
+          | Módulo | Conteúdo |
+          |---|---|
+          | `:core:geo` | Coordenadas, UTM/SIRGAS 2000, medidas, editor de polígonos |
+          | `:core:planner` | Fotogrametria, linhas de voo, guia de rota |
+          | `:core:gis-io` | KML, KMZ, SHP (zip), GeoJSON, GPX |
+          | `:core:drone-api` | `DroneLink` (contrato com o fabricante), estado do drone, regras de segurança |
+          | `:drone:dji` | Único módulo que conhece o DJI Mobile SDK V5 (5.21.0) |
+          | `:app` | Telas em Compose, mapa MapLibre, gravação local |
+
+          Regras: `:core:*` nunca importa Android nem DJI. Dado não recebido fica nulo e aparece como "—".
+          O app não envia comandos de Virtual Stick. O único comando de voo é o retorno para casa, com confirmação.
+
+          ## Situação
+
+          | Função | Situação |
+          |---|---|
+          | Registro da SDK, USB, telemetria, vídeo, foto, gravação, gimbal, retorno | Escrito com as interfaces oficiais. **Falta testar com o Mini 3** |
+          | Disparo por intervalo | Escrito. Confirmar no Mini 3 se 255 significa contínuo |
+          | Desenho, edição, furos, desfazer, dados da área | Pronto |
+          | Mapa de satélite (10 m), ruas, fonte própria, regiões offline | Pronto, falta testar em campo |
+          | Missão em grade, girar linhas, salvar, duplicar, exportar | Pronto |
+          | Navegação assistida com alertas | Pronta, falta testar em campo |
+          | Exposição, ISO, obturador | Não iniciado |
+          | Waypoints manuais, órbita, inspeção, fachada | Não iniciado |
+          | Registro de voo, vínculo de fotos com GPS | Não iniciado (o trajeto aparece no mapa, mas não é salvo) |
+          | Medição avulsa, terreno, modo demonstração | Não iniciado |
+          | Virtual Stick | Não iniciado. Só depois de validar telemetria e perda de sinal no aparelho |
+
+          ## App Key da DJI
+
+          1. Crie uma conta em https://developer.dji.com e um app do tipo Mobile SDK, Android, com o pacote `br.com.dennysmapper`.
+          2. Guarde a chave no segredo `DJI_APP_KEY` do repositório (Settings > Secrets and variables > Actions).
+          3. Gere o APK de novo. No primeiro uso o celular precisa de internet para registrar.
+
+          ## Mapas
+
+          - Satélite: Sentinel-2 cloudless 2016, EOX, CC BY 4.0. Resolução de 10 m.
+          - Ruas: OpenFreeMap, dados OpenStreetMap.
+          - Zonas de restrição aérea não são exibidas.
+          FIM_ARQ
           mkdir -p 'DennysMapper/drone/dji'
           cat > 'DennysMapper/drone/dji/build.gradle.kts' <<'FIM_ARQ'
           plugins {
@@ -4252,10 +4494,29 @@ jobs:
           }
           FIM_ARQ
           mkdir -p 'DennysMapper/drone/dji/src/main/kotlin/br/com/dennysmapper/drone/dji'
-          cat > 'DennysMapper/drone/dji/src/main/kotlin/br/com/dennysmapper/drone/dji/DjiLink.kt' <<'FIM_ARQ'
+          cat > 'DennysMapper/drone/dji/src/main/kotlin/br/com/dennysmapper/drone/dji/DjiBootstrap.kt' <<'FIM_ARQ'
           package br.com.dennysmapper.drone.dji
 
           import android.app.Application
+
+          /**
+           * Desbloqueia as classes da SDK. Fica separado de [DjiLink] de propósito: este arquivo não pode
+           * citar nenhum tipo da DJI, porque eles só existem depois desta chamada.
+           */
+          object DjiBootstrap {
+              /** Chamar em Application.attachBaseContext. Devolve o erro, ou null se deu certo. */
+              fun install(app: Application): String? = try {
+                  com.cySdkyc.clx.Helper.install(app)
+                  null
+              } catch (e: Throwable) {
+                  "Este aparelho não carregou a SDK da DJI: ${e.message ?: e.javaClass.simpleName}"
+              }
+          }
+          FIM_ARQ
+          mkdir -p 'DennysMapper/drone/dji/src/main/kotlin/br/com/dennysmapper/drone/dji'
+          cat > 'DennysMapper/drone/dji/src/main/kotlin/br/com/dennysmapper/drone/dji/DjiLink.kt' <<'FIM_ARQ'
+          package br.com.dennysmapper.drone.dji
+
           import android.content.Context
           import android.os.SystemClock
           import android.view.Surface
@@ -4297,20 +4558,12 @@ jobs:
           import kotlin.math.hypot
 
           /** Integração com o DJI Mobile SDK V5. Só usa interfaces documentadas; não envia comandos de Virtual Stick. */
+          /** Só pode ser usado depois de [DjiBootstrap.install]. */
           object DjiLink : DroneLink {
               private val _state = MutableStateFlow(DroneState())
               override val state = _state.asStateFlow()
               private val main = ComponentIndexType.LEFT_OR_MAIN
               private var initialized = false
-
-              /** Precisa rodar em Application.attachBaseContext, antes de qualquer outra classe da SDK. */
-              fun install(app: Application) {
-                  try {
-                      com.cySdkyc.clx.Helper.install(app)
-                  } catch (e: Throwable) {
-                      fail("Este aparelho não carregou a SDK da DJI: ${e.message}")
-                  }
-              }
 
               fun start(context: Context, hasKey: Boolean) {
                   if (_state.value.sdk == SdkPhase.FAILED) return
@@ -4327,7 +4580,9 @@ jobs:
                   }
               }
 
-              fun register() {
+              override fun reconnect() = register()
+
+              private fun register() {
                   if (!initialized) return
                   _state.update { it.copy(sdk = SdkPhase.STARTING, sdkMessage = "Registrando na DJI") }
                   SDKManager.getInstance().registerApp()
@@ -4504,6 +4759,70 @@ jobs:
               }
           }
           FIM_ARQ
+          mkdir -p 'DennysMapper/ferramentas'
+          cat > 'DennysMapper/ferramentas/abrir.sh' <<'FIM_ARQ'
+          #!/bin/bash
+          # Abre o app num celular virtual, passa pelas telas e guarda fotos e erros. uso: abrir.sh APK SAIDA
+          apk=$1; out=$2; pkg=br.com.dennysmapper; mkdir -p "$out"
+          report="$out/resultado.md"; echo "## Teste de abertura" > "$report"; echo >> "$report"
+          alive() { [ -n "$(adb shell pidof $pkg | tr -d '\r')" ]; }
+          note() { if alive; then echo "- ✅ $1" >> "$report"; else echo "- ❌ $1: o app fechou" >> "$report"; fi; adb exec-out screencap -p > "$out/$2.png"; }
+          start() { adb shell am start -W -n $pkg/$pkg.app.MainActivity >/dev/null; }
+          tap() { # toca no elemento com o texto exato
+            adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+            pos=$(adb shell cat /sdcard/ui.xml | python3 -c '
+          import re,sys
+          m=re.search(r"text=\"%s\"[^>]*?bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\""%re.escape(sys.argv[1]),sys.stdin.read())
+          if m: a,b,c,d=map(int,m.groups()); print((a+c)//2,(b+d)//2)' "$1")
+            if [ -n "$pos" ]; then adb shell input tap $pos; else echo "- ⚠️ não achei \"$1\" na tela" >> "$report"; fi
+          }
+          adb shell getprop ro.product.cpu.abilist > "$out/processador.txt"
+          adb install -g -r "$apk" > "$out/instalacao.txt" 2>&1 || { echo "- ❌ O APK não instalou neste celular virtual" >> "$report"; exit 0; }
+          adb logcat -c; start; sleep 25; note "Abertura" 1-inicio
+          i=2; for t in "Mapas" "Missões" "Voar" "Ajustes" "Início"; do alive || { start; sleep 10; }; tap "$t"; sleep 8; note "Tela $t" "$i-tela"; i=$((i+1)); done
+          adb shell am force-stop $pkg; sleep 2; start; sleep 12; note "Segunda abertura" "$i-reabertura"
+          adb logcat -d -b crash > "$out/falhas.txt"; adb logcat -d | grep -E "AndroidRuntime|dennysmapper|DEBUG  *:" | tail -400 > "$out/registro.txt"
+          adb shell run-as $pkg cat files/falha.txt > "$out/falha-app.txt" 2>/dev/null
+          exit 0
+          FIM_ARQ
+          mkdir -p 'DennysMapper/ferramentas'
+          cat > 'DennysMapper/ferramentas/conferir.sh' <<'FIM_ARQ'
+          #!/bin/bash
+          # Confere o APK gerado. uso: conferir.sh APK PASTA_DO_PROJETO
+          apk=$1; root=$2; ok=1
+          aapt=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
+          info=$("$aapt" dump badging "$apk")
+          echo "## Conferência do APK"; echo
+          check() { if [ "$2" = "$3" ]; then echo "- ✅ $1: $2"; else echo "- ❌ $1: veio \"$2\", esperado \"$3\""; ok=0; fi; }
+          check "Pacote" "$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" <<<"$info")" "br.com.dennysmapper"
+          want=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' "$root/app/build.gradle.kts")
+          check "Versão" "$(sed -n "s/^package:.*versionName='\([^']*\)'.*/\1/p" <<<"$info")" "$want"
+          names=$(sed -n "s/^application-label[^:]*:'\(.*\)'$/\1/p" <<<"$info" | sort -u)
+          check "Nome em todos os idiomas" "$names" "Dennys Mapper"
+          check "Processador" "$(sed -n "s/^native-code: *//p" <<<"$info" | tr -d "'")" "arm64-v8a"
+          suites=$(find "$root" -path '*test-results*' -name '*.xml' -exec grep -ohE '<testsuite [^>]*' {} +)
+          total=$(grep -oE ' tests="[0-9]+"' <<<"$suites" | tr -dc '0-9\n' | awk '{s+=$1} END {print s+0}')
+          bad=$(grep -oE ' (failures|errors)="[0-9]+"' <<<"$suites" | tr -dc '0-9\n' | awk '{s+=$1} END {print s+0}')
+          check "Testes com falha (de $total)" "$bad" "0"
+          if [ -n "$DJI_APP_KEY" ]; then echo "- ✅ Chave da DJI: incluída"; else echo "- ⚠️ Chave da DJI: ainda não cadastrada. O app planeja, mas não conecta ao drone"; fi
+          [ $ok = 1 ]
+          FIM_ARQ
+          mkdir -p 'DennysMapper/ferramentas'
+          cat > 'DennysMapper/ferramentas/relatorio.sh' <<'FIM_ARQ'
+          #!/bin/bash
+          # Guarda os arquivos de uma pasta no ramo "relatorio" do repositório, sem tocar no código.
+          # uso: relatorio.sh PASTA_ORIGEM NOME_DESTINO
+          set -e
+          src=$(realpath "${1:?}"); dest=${2:?}
+          work=$(mktemp -d)/rel
+          git config user.name "Dennys Mapper"; git config user.email "actions@users.noreply.github.com"
+          if git fetch -q origin relatorio 2>/dev/null; then git worktree add -q -B relatorio "$work" FETCH_HEAD
+          else git worktree add -q --orphan -b relatorio "$work"; fi
+          rm -rf "${work:?}/${dest:?}"; mkdir -p "$work/$dest"; cp -r "$src"/. "$work/$dest/"
+          # A chave da DJI nunca pode aparecer num relatório público.
+          if [ -n "$DJI_APP_KEY" ]; then grep -rlF -- "$DJI_APP_KEY" "$work/$dest" | while read -r f; do echo "Removido por conter a chave" > "$f"; done; fi
+          cd "$work"; git add -A; git commit -qm "Relatório: $dest" --allow-empty; git push -q origin relatorio
+          FIM_ARQ
           mkdir -p 'DennysMapper/gradle'
           cat > 'DennysMapper/gradle/libs.versions.toml' <<'FIM_ARQ'
           [versions]
@@ -4542,18 +4861,79 @@ jobs:
           kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
           kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
           FIM_ARQ
-      - name: Compilar
+      - name: Guardar o codigo no repositorio
         shell: bash
         run: |
+          git config user.name "Dennys Mapper"
+          git config user.email "actions@users.noreply.github.com"
+          git add DennysMapper
+          git diff --cached --quiet || git commit -qm "Dennys Mapper 0.3.0"
+          git push origin HEAD:main
+      - name: Compilar e testar
+        shell: bash
+        run: |
+          mkdir -p saida
           cd DennysMapper
-          gradle :core:geo:test :core:planner:test :core:gis-io:test :core:drone-api:test :app:testDebugUnitTest :app:assembleDebug 2>&1 | tee ../log.txt
+          gradle :core:geo:test :core:planner:test :core:gis-io:test :core:drone-api:test :app:testDebugUnitTest :app:assembleDebug 2>&1 | tee ../saida/compilacao.txt
+          cp app/build/outputs/apk/debug/app-debug.apk ../DennysMapper.apk
+      - name: Conferir o APK
+        shell: bash
+        run: |
+          bash DennysMapper/ferramentas/conferir.sh DennysMapper.apk DennysMapper | tee saida/conferencia.md | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Publicar para baixar
+        shell: bash
+        run: |
+          gh release delete teste --cleanup-tag -y || true
+          sleep 3
+          gh release create teste DennysMapper.apk --target main --prerelease --title "Dennys Mapper 0.3.0" --notes "Versao de teste. Ainda nao validada em voo."
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dennys-mapper-debug
+          path: DennysMapper.apk
+          if-no-files-found: error
       - name: Mostrar erros
         if: failure()
         shell: bash
         run: |
-          grep -E -A6 "^e: |FAILED|went wrong|error:" log.txt | head -80 >> "$GITHUB_STEP_SUMMARY" || true
-      - uses: actions/upload-artifact@v4
+          grep -E -A6 "^e: |FAILED|went wrong|error:" saida/compilacao.txt | head -80 >> "$GITHUB_STEP_SUMMARY" || true
+      - name: Guardar relatorio
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p saida
+          echo "0.3.0" > saida/versao.txt
+          bash DennysMapper/ferramentas/relatorio.sh saida compilacao
+  abrir:
+    name: Abrir num celular virtual
+    needs: build
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/download-artifact@v4
         with:
           name: dennys-mapper-debug
-          path: DennysMapper/app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
+      - name: Preparar o emulador
+        shell: bash
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          profile: pixel_4
+          script: bash DennysMapper/ferramentas/abrir.sh DennysMapper.apk abertura
+      - name: Guardar relatorio
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p abertura
+          echo "0.3.0" > abertura/versao.txt
+          cat abertura/resultado.md >> "$GITHUB_STEP_SUMMARY" || true
+          bash DennysMapper/ferramentas/relatorio.sh abertura abertura
