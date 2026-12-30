@@ -1,0 +1,122 @@
+12-30 14:20:30.779  1689  1721 I MediaProvider: Invalidating LocalCallingIdentity cache for package br.com.dennysmapper. Reason: op android:read_external_storage
+12-30 14:20:30.805   490   548 V BackupManagerService: [UserID:0] restoreAtInstall pkg=br.com.dennysmapper token=1 restoreSet=0
+12-30 14:20:30.781  1689  1721 I MediaProvider: Invalidating LocalCallingIdentity cache for package br.com.dennysmapper. Reason: op android:read_external_storage
+12-30 14:20:30.830   490   548 I AppsFilter: interaction: PackageSetting{33f4c1f br.com.dennysmapper/10167} -> PackageSetting{a1f0b6c com.google.android.youtube/10147} BLOCKED
+12-30 14:20:30.830   490   548 I AppsFilter: interaction: PackageSetting{33f4c1f br.com.dennysmapper/10167} -> PackageSetting{63af535 com.google.android.googlequicksearchbox/10123} BLOCKED
+12-30 14:20:30.831   490   548 I AppsFilter: interaction: PackageSetting{33f4c1f br.com.dennysmapper/10167} -> PackageSetting{9cebdca com.google.android.apps.messaging/10144} BLOCKED
+12-30 14:20:30.831   490   548 I AppsFilter: interaction: PackageSetting{33f4c1f br.com.dennysmapper/10167} -> PackageSetting{f168b3b com.android.camera2/10134} BLOCKED
+12-30 14:20:30.831   490   548 I AppsFilter: interaction: PackageSetting{33f4c1f br.com.dennysmapper/10167} -> PackageSetting{5a77258 com.google.android.gm/10132} BLOCKED
+12-30 14:20:30.831   490   548 I AppsFilter: interaction: PackageSetting{33f4c1f br.com.dennysmapper/10167} -> PackageSetting{532afb1 com.google.android.setupwizard/10113} BLOCKED
+12-30 14:20:30.831   490   548 I AppsFilter: interaction: PackageSetting{33f4c1f br.com.dennysmapper/10167} -> PackageSetting{c02ec96 com.google.android.apps.wellbeing/10114} BLOCKED
+12-30 14:20:30.831   490   548 I AppsFilter: interaction: PackageSetting{33f4c1f br.com.dennysmapper/10167} -> PackageSetting{358a017 com.google.android.apps.docs/10141} BLOCKED
+12-30 14:20:30.831   490   548 I AppsFilter: interaction: PackageSetting{33f4c1f br.com.dennysmapper/10167} -> PackageSetting{9694a5f com.google.android.apps.maps/10137} BLOCKED
+12-30 14:20:30.831   490   548 I AppsFilter: interaction: PackageSetting{33f4c1f br.com.dennysmapper/10167} -> PackageSetting{64d5c04 com.google.android.videos/10143} BLOCKED
+12-30 14:20:30.831   490   548 I AppsFilter: interaction: PackageSetting{33f4c1f br.com.dennysmapper/10167} -> PackageSetting{1195ed com.google.android.apps.photos/10136} BLOCKED
+12-30 14:20:30.831   490   548 I AppsFilter: interaction: PackageSetting{33f4c1f br.com.dennysmapper/10167} -> PackageSetting{498a8 com.google.android.calendar/10146} BLOCKED
+12-30 14:20:30.831   490   548 I AppsFilter: interaction: PackageSetting{33f4c1f br.com.dennysmapper/10167} -> PackageSetting{968276c com.google.android.projection.gearhead/10117} BLOCKED
+12-30 14:20:30.914  1689  1721 I MediaProvider: Invalidating LocalCallingIdentity cache for package br.com.dennysmapper. Reason: op android:read_external_storage
+12-30 14:20:30.923  1689  1721 I MediaProvider: Invalidating LocalCallingIdentity cache for package br.com.dennysmapper. Reason: op android:read_external_storage
+12-30 14:20:31.400  1689  1689 I MediaProvider: Invalidating LocalCallingIdentity cache for package br.com.dennysmapper. Reason: package android.intent.action.PACKAGE_ADDED
+12-30 14:20:31.402  1714  1714 I GsaVoiceInteractionSrv: O received Intent { act=android.intent.action.PACKAGE_ADDED dat=package:br.com.dennysmapper flg=0x4000010 (has extras) }
+12-30 14:20:31.428   686   686 D AvrcpMediaPlayerList: Name of package changed: br.com.dennysmapper
+12-30 14:20:31.796   686   686 D AvrcpMediaPlayerList: Name of package changed: br.com.dennysmapper
+12-30 14:20:32.060   490  2275 I ActivityTaskManager: START u0 {flg=0x10000000 cmp=br.com.dennysmapper/.app.MainActivity} from uid 2000
+12-30 14:20:32.290   490   533 I ActivityManager: Start proc 5120:br.com.dennysmapper/u0a167 for pre-top-activity {br.com.dennysmapper/br.com.dennysmapper.app.MainActivity}
+12-30 14:20:33.387  5120  5120 F libc    : Fatal signal 11 (SIGSEGV), code 2 (SEGV_ACCERR), fault addr 0x7ddddf8ab5f0 in tid 5120 (om.dennysmapper), pid 5120 (om.dennysmapper)
+12-30 14:20:33.429  1352  4308 I ChromeSync: [Sync,SyncIntentOperation] Handling the intent: Intent { act=android.intent.action.PACKAGE_ADDED dat=package:br.com.dennysmapper flg=0x4000010 cmp=com.google.android.gms/.chimera.GmsIntentOperationService (has extras) }.
+12-30 14:20:33.452  1149  2717 W GCM     : Unexpected forwarded intent: Intent { act=android.intent.action.PACKAGE_ADDED dat=package:br.com.dennysmapper flg=0x4000010 cmp=com.google.android.gms/.chimera.PersistentIntentOperationService (has extras) }
+12-30 14:20:33.452  1149  4812 W GCM     : Unexpected forwarded intent: Intent { act=android.intent.action.PACKAGE_ADDED dat=package:br.com.dennysmapper flg=0x4000010 cmp=com.google.android.gms/.chimera.PersistentIntentOperationService (has extras) }
+12-30 14:20:33.462  1352  4308 I ChromeSync: [Persistence,AffiliationManager] One of affiliation or grouping data for android://FSpPzXGYFCeMAOcmXjqxUpKWWbnu1HLIao64uRZYIwCnsfyIV_rj2cQRvB5XTM0atKC49IRYZvXWeAEXGESf9A==@br.com.dennysmapper/ was not found. Marking affiliation data as stale...
+12-30 14:20:33.481  5153  5153 F DEBUG   : *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** ***
+12-30 14:20:33.482  5153  5153 F DEBUG   : Build fingerprint: 'google/sdk_gphone_x86_64/generic_x86_64_arm64:11/RSR1.240422.006/12134477:userdebug/dev-keys'
+12-30 14:20:33.482  5153  5153 F DEBUG   : Revision: '0'
+12-30 14:20:33.482  5153  5153 F DEBUG   : ABI: 'x86_64'
+12-30 14:20:33.482  5153  5153 F DEBUG   : Timestamp: 2026-12-30 14:20:33+0000
+12-30 14:20:33.482  5153  5153 F DEBUG   : pid: 5120, tid: 5120, name: om.dennysmapper  >>> br.com.dennysmapper <<<
+12-30 14:20:33.482  5153  5153 F DEBUG   : uid: 10167
+12-30 14:20:33.482  5153  5153 F DEBUG   : signal 11 (SIGSEGV), code 2 (SEGV_ACCERR), fault addr 0x7ddddf8ab5f0
+12-30 14:20:33.482  5153  5153 F DEBUG   :     rax 00007ddddf8ab5f0  rbx 00007ddddf8ab5f0  rcx 00007dd9886e6dc8  rdx 00007dde9fcb3cf0
+12-30 14:20:33.482  5153  5153 F DEBUG   :     r8  0000000000000139  r9  00007dd9824c262c  r10 0000000000000000  r11 0000000000000206
+12-30 14:20:33.482  5153  5153 F DEBUG   :     r12 00007dddd7bda468  r13 00000000007dd982  r14 0000000000000139  r15 00007dd9824c262c
+12-30 14:20:33.482  5153  5153 F DEBUG   :     rdi 00007dde9fcb3cf0  rsi 0000000000000139
+12-30 14:20:33.482  5153  5153 F DEBUG   :     rbp 00007de06fefd050  rsp 00007ffe0f21e608  rip 00007ddddf8ab5f0
+12-30 14:20:33.603  5153  5153 F DEBUG   : backtrace:
+12-30 14:20:33.603  5153  5153 F DEBUG   :       #00 pc 00000000003fe5f0  /apex/com.android.art/lib64/libart.so!libart.so (offset 0x3fa000) (art::(anonymous namespace)::CheckJNI::DeleteLocalRef(_JNIEnv*, _jobject*)) (BuildId: 7fbaf2a1a3317bd634b00eb90e32291e)
+12-30 14:20:33.603  5153  5153 F DEBUG   :       #01 pc 000000000029ddeb  <anonymous:7dd988449000>
+12-30 14:20:33.671  1149  4311 I Fitness : OnPackageChangedOperation got intent: Intent { act=android.intent.action.PACKAGE_CHANGED dat=package:br.com.dennysmapper flg=0x5000010 cmp=com.google.android.gms/.chimera.PersistentIntentOperationService (has extras) } [CONTEXT service_id=17 ]
+12-30 14:20:34.244   490  1801 I ActivityManager: Process br.com.dennysmapper (pid 5120) has died: fg  TOP 
+12-30 14:20:34.281   490   533 I ActivityManager: Start proc 5184:br.com.dennysmapper/u0a167 for top-activity {br.com.dennysmapper/br.com.dennysmapper.app.MainActivity}
+12-30 14:20:35.837   490   531 W system_server: Failed to determine oat file name for dex location /data/app/~~CWlO8UxHLm1pA-i8Zg1uFA==/br.com.dennysmapper-hiBMIhv3WAOr_W7l-yd03Q==/base.apk: Dalvik cache directory does not exist
+12-30 14:20:35.837   490   531 D ArtManagerInternalImpl: /data/misc/iorapd/br.com.dennysmapper/4/br.com.dennysmapper.app.MainActivity/compiled_traces/compiled_trace.pb doesn't exist
+12-30 14:20:35.838   490   531 I ActivityTaskManager: Displayed br.com.dennysmapper/.app.MainActivity: +3s506ms
+12-30 14:20:37.929   490  1801 W BroadcastQueue: Background execution not allowed: receiving Intent { act=android.intent.action.PACKAGE_ADDED dat=package:br.com.dennysmapper flg=0x4000010 (has extras) } to com.google.android.packageinstaller/com.android.packageinstaller.PackageInstalledReceiver
+12-30 14:20:37.929   490   532 W BroadcastQueue: Background execution not allowed: receiving Intent { act=android.intent.action.PACKAGE_ADDED dat=package:br.com.dennysmapper flg=0x4000010 (has extras) } to com.google.android.gms/.games.chimera.GamesSystemBroadcastReceiverProxy
+12-30 14:20:37.929   490   532 W BroadcastQueue: Background execution not allowed: receiving Intent { act=android.intent.action.PACKAGE_ADDED dat=package:br.com.dennysmapper flg=0x4000010 (has extras) } to com.google.android.gms/.gass.chimera.PackageChangeBroadcastReceiver
+12-30 14:20:37.929   490   532 W BroadcastQueue: Background execution not allowed: receiving Intent { act=android.intent.action.PACKAGE_ADDED dat=package:br.com.dennysmapper flg=0x4000010 (has extras) } to com.google.android.gms/.chimera.GmsIntentOperationService$PersistentTrustedReceiver
+12-30 14:20:37.929   490   532 W BroadcastQueue: Background execution not allowed: receiving Intent { act=android.intent.action.PACKAGE_ADDED dat=package:br.com.dennysmapper flg=0x4000010 (has extras) } to com.google.android.googlequicksearchbox/com.google.android.apps.gsa.googlequicksearchbox.GelStubAppWatcher
+12-30 14:20:37.929   490   532 W BroadcastQueue: Background execution not allowed: receiving Intent { act=android.intent.action.PACKAGE_ADDED dat=package:br.com.dennysmapper flg=0x4000010 (has extras) } to com.google.android.ims/.receivers.RcsAutoStartReceiver
+12-30 14:20:38.034  1149  4311 I Fitness : OnPackageChangedOperation got intent: Intent { act=android.intent.action.PACKAGE_CHANGED dat=package:br.com.dennysmapper flg=0x5000010 cmp=com.google.android.gms/.chimera.PersistentIntentOperationService (has extras) } [CONTEXT service_id=17 ]
+12-30 14:20:38.565   490  5459 I PackageDexOptimizer: Running dexopt (dexoptNeeded=1) on: /data/app/~~CWlO8UxHLm1pA-i8Zg1uFA==/br.com.dennysmapper-hiBMIhv3WAOr_W7l-yd03Q==/base.apk pkg=br.com.dennysmapper isa=x86_64 dexoptFlags=boot_complete,debuggable,public,enable_hidden_api_checks targetFilter=verify oatDir=/data/app/~~CWlO8UxHLm1pA-i8Zg1uFA==/br.com.dennysmapper-hiBMIhv3WAOr_W7l-yd03Q==/oat classLoaderContext=PCL[]{}
+12-30 14:20:38.566   421   421 V installd: DexInv: --- BEGIN '/data/app/~~CWlO8UxHLm1pA-i8Zg1uFA==/br.com.dennysmapper-hiBMIhv3WAOr_W7l-yd03Q==/base.apk' ---
+12-30 14:20:38.637  5542  5542 I dex2oat32: /apex/com.android.art/bin/dex2oat32 --input-vdex-fd=-1 --output-vdex-fd=9 --updatable-bcp-packages-file=/system/etc/updatable-bcp-packages.txt --resolve-startup-const-strings=true --max-image-block-size=524288 --compiler-filter=verify --debuggable --classpath-dir=/data/app/~~CWlO8UxHLm1pA-i8Zg1uFA==/br.com.dennysmapper-hiBMIhv3WAOr_W7l-yd03Q== --class-loader-context=PCL[]{} --generate-mini-debug-info --compact-dex-level=none --compilation-reason=boot
+12-30 14:20:38.861   422  5116 I iorapd  : Perfetto TraceBuffer saved to file: /data/misc/iorapd/br.com.dennysmapper/4/br.com.dennysmapper.app.MainActivity/raw_traces/1798640438527544375.perfetto_trace.pb
+12-30 14:20:40.802  5184  5674 D ProfileInstaller: Installing profile for br.com.dennysmapper
+12-30 14:20:44.017  5542  5542 I chatty  : uid=50167(br.com.dennysmapper) /apex/com.android.art/bin/dex2oat32 identical 1 line
+12-30 14:20:45.189  5542  5754 W dex2oat32: Verification of br.com.dennysmapper.planner.SurveyPlan br.com.dennysmapper.planner.SurveyPlanner.plan(br.com.dennysmapper.geo.GeoPolygon, br.com.dennysmapper.planner.SurveyParams) took 121.692ms (17979.78 bytecodes/s) (44384B approximate peak alloc)
+12-30 14:20:47.101   421   421 V installd: DexInv: --- END '/data/app/~~CWlO8UxHLm1pA-i8Zg1uFA==/br.com.dennysmapper-hiBMIhv3WAOr_W7l-yd03Q==/base.apk' (success) ---
+12-30 14:20:47.265   490  5459 I BackgroundDexOptService: Pinning optimized code {android, br.com.dennysmapper}
+12-30 14:20:47.271   490  5459 D IorapForwardingService: onPackagesUpdated: br.com.dennysmapper
+12-30 14:21:01.072  5914  5914 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-30 14:21:01.080  5914  5914 I AndroidRuntime: Using default boot image
+12-30 14:21:01.080  5914  5914 I AndroidRuntime: Leaving lock profiling enabled
+12-30 14:21:01.199  5914  5914 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-30 14:21:02.277  5914  5914 D AndroidRuntime: Shutting down VM
+12-30 14:21:11.006  5947  5947 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-30 14:21:11.008  5947  5947 I AndroidRuntime: Using default boot image
+12-30 14:21:11.008  5947  5947 I AndroidRuntime: Leaving lock profiling enabled
+12-30 14:21:11.055  5947  5947 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-30 14:21:12.074  5947  5947 D AndroidRuntime: Shutting down VM
+12-30 14:21:20.797  5974  5974 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-30 14:21:20.799  5974  5974 I AndroidRuntime: Using default boot image
+12-30 14:21:20.799  5974  5974 I AndroidRuntime: Leaving lock profiling enabled
+12-30 14:21:20.865  5974  5974 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-30 14:21:21.882  5974  5974 D AndroidRuntime: Shutting down VM
+12-30 14:21:30.778  6134  6134 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-30 14:21:30.785  6134  6134 I AndroidRuntime: Using default boot image
+12-30 14:21:30.785  6134  6134 I AndroidRuntime: Leaving lock profiling enabled
+12-30 14:21:30.848  6134  6134 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-30 14:21:31.136   490   548 I AppsFilter: interaction: PackageSetting{33f4c1f br.com.dennysmapper/10167} -> PackageSetting{63af535 com.google.android.googlequicksearchbox/10123} BLOCKED
+12-30 14:21:31.883  6134  6134 D AndroidRuntime: Shutting down VM
+12-30 14:21:40.633  6235  6235 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-30 14:21:40.634  6235  6235 I AndroidRuntime: Using default boot image
+12-30 14:21:40.634  6235  6235 I AndroidRuntime: Leaving lock profiling enabled
+12-30 14:21:40.683  6235  6235 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-30 14:21:41.699  6235  6235 D AndroidRuntime: Shutting down VM
+12-30 14:21:50.378   490   985 I ActivityManager: Force stopping br.com.dennysmapper appid=10167 user=0: from pid 6266
+12-30 14:21:50.378   490   985 I ActivityManager: Killing 5184:br.com.dennysmapper/u0a167 (adj 0): stop br.com.dennysmapper due to from pid 6266
+12-30 14:21:50.382   490   985 W ActivityTaskManager: Force removing ActivityRecord{65015b7 u0 br.com.dennysmapper/.app.MainActivity t9 f}}: app died, no saved state
+12-30 14:21:50.390   490   583 W InputDispatcher: channel '7745b9a br.com.dennysmapper/br.com.dennysmapper.app.MainActivity (server)' ~ Consumer closed input channel or an error occurred.  events=0x9
+12-30 14:21:50.391   490   583 E InputDispatcher: channel '7745b9a br.com.dennysmapper/br.com.dennysmapper.app.MainActivity (server)' ~ Channel is unrecoverably broken and will be disposed!
+12-30 14:21:50.391   490   985 W InputDispatcher: Attempted to unregister already unregistered input channel '7745b9a br.com.dennysmapper/br.com.dennysmapper.app.MainActivity (server)'
+12-30 14:21:52.454   490  1757 I ActivityTaskManager: START u0 {flg=0x10000000 cmp=br.com.dennysmapper/.app.MainActivity} from uid 2000
+12-30 14:21:52.488   490   533 I ActivityManager: Start proc 6279:br.com.dennysmapper/u0a167 for pre-top-activity {br.com.dennysmapper/br.com.dennysmapper.app.MainActivity}
+12-30 14:21:52.860  6279  6279 F libc    : Fatal signal 11 (SIGSEGV), code 2 (SEGV_ACCERR), fault addr 0x7ddddf8ab5f0 in tid 6279 (om.dennysmapper), pid 6279 (om.dennysmapper)
+12-30 14:21:52.882  6303  6303 F DEBUG   : *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** ***
+12-30 14:21:52.882  6303  6303 F DEBUG   : Build fingerprint: 'google/sdk_gphone_x86_64/generic_x86_64_arm64:11/RSR1.240422.006/12134477:userdebug/dev-keys'
+12-30 14:21:52.882  6303  6303 F DEBUG   : Revision: '0'
+12-30 14:21:52.882  6303  6303 F DEBUG   : ABI: 'x86_64'
+12-30 14:21:52.882  6303  6303 F DEBUG   : Timestamp: 2026-12-30 14:21:52+0000
+12-30 14:21:52.882  6303  6303 F DEBUG   : pid: 6279, tid: 6279, name: om.dennysmapper  >>> br.com.dennysmapper <<<
+12-30 14:21:52.882  6303  6303 F DEBUG   : uid: 10167
+12-30 14:21:52.882  6303  6303 F DEBUG   : signal 11 (SIGSEGV), code 2 (SEGV_ACCERR), fault addr 0x7ddddf8ab5f0
+12-30 14:21:52.883  6303  6303 F DEBUG   :     rax 00007ddddf8ab5f0  rbx 00007ddddf8ab5f0  rcx 00007dd9886e6b8e  rdx 00007dde9fcb3cf0
+12-30 14:21:52.883  6303  6303 F DEBUG   :     r8  0000000000000139  r9  00007dd98244562c  r10 0000000000000000  r11 0000000000000206
+12-30 14:21:52.883  6303  6303 F DEBUG   :     r12 00007dddd7bda468  r13 00000000007dd982  r14 0000000000000139  r15 00007dd98244562c
+12-30 14:21:52.883  6303  6303 F DEBUG   :     rdi 00007dde9fcb3cf0  rsi 0000000000000139
+12-30 14:21:52.883  6303  6303 F DEBUG   :     rbp 00007de06fec2050  rsp 00007ffe0f21e608  rip 00007ddddf8ab5f0
+12-30 14:21:52.933  6303  6303 F DEBUG   : backtrace:
+12-30 14:21:52.933  6303  6303 F DEBUG   :       #00 pc 00000000003fe5f0  /apex/com.android.art/lib64/libart.so!libart.so (offset 0x3fa000) (art::(anonymous namespace)::CheckJNI::DeleteLocalRef(_JNIEnv*, _jobject*)) (BuildId: 7fbaf2a1a3317bd634b00eb90e32291e)
+12-30 14:21:52.933  6303  6303 F DEBUG   :       #01 pc 000000000029dbb1  <anonymous:7dd988449000>
+12-30 14:21:53.143   490  6310 W ActivityTaskManager:   Force finishing activity br.com.dennysmapper/.app.MainActivity
+12-30 14:21:53.213   490  1797 I ActivityManager: Process br.com.dennysmapper (pid 6279) has died: fg  TOP 
+12-30 14:21:53.644   490   526 W ActivityTaskManager: Activity top resumed state loss timeout for ActivityRecord{7d4fe91 u0 br.com.dennysmapper/.app.MainActivity t-1 f}}
