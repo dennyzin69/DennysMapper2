@@ -1,6 +1,6 @@
 ## Teste de abertura
 
-- ✅ Abertura
+- ❌ Abertura: o app fechou
 - ⚠️ não achei "Mapas" na tela
 - ✅ Tela Mapas
 - ⚠️ não achei "Missões" na tela
