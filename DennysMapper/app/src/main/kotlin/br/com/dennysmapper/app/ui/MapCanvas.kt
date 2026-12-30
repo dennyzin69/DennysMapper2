@@ -1,0 +1,279 @@
+package br.com.dennysmapper.app.ui
+
+import android.annotation.SuppressLint
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PointF
+import android.graphics.RectF
+import android.view.MotionEvent
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import br.com.dennysmapper.app.Area
+import br.com.dennysmapper.app.BaseMap
+import br.com.dennysmapper.app.MapStyles
+import br.com.dennysmapper.app.route
+import br.com.dennysmapper.drone.DroneState
+import br.com.dennysmapper.geo.GeoPoint
+import br.com.dennysmapper.geo.Handle
+import br.com.dennysmapper.geo.Measure
+import br.com.dennysmapper.geo.PolygonEditor
+import br.com.dennysmapper.gis.Feature
+import br.com.dennysmapper.gis.Geometry
+import br.com.dennysmapper.gis.Gis
+import br.com.dennysmapper.gis.GisFormat
+import br.com.dennysmapper.planner.SurveyPlan
+import org.maplibre.android.MapLibre
+import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.geometry.LatLngBounds
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.MapLibreMapOptions
+import org.maplibre.android.maps.MapView
+import org.maplibre.android.maps.Style
+import org.maplibre.android.style.expressions.Expression
+import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.FillLayer
+import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.PropertyFactory.*
+import org.maplibre.android.style.layers.SymbolLayer
+import org.maplibre.android.style.sources.GeoJsonSource
+import kotlin.math.hypot
+
+/** Gestos do desenho. Sem eles o mapa é apenas de consulta. */
+class DrawActions(
+    val tap: (GeoPoint) -> Unit,
+    /** Dedo sobre um vértice ou ponto médio. */
+    val grab: (Handle) -> Unit,
+    val drag: (GeoPoint) -> Unit,
+    val release: (moved: Boolean) -> Unit,
+)
+
+class MapHandle {
+    var map: MapLibreMap? by mutableStateOf(null)
+    fun bounds(): LatLngBounds? = map?.projection?.visibleRegion?.latLngBounds
+    fun fit(points: List<GeoPoint>, padding: Int = 120) {
+        if (points.isEmpty()) return
+        val m = map ?: return
+        val (sw, ne) = Measure.boundingBox(points)
+        if (ne.lat - sw.lat < 1e-5 && ne.lon - sw.lon < 1e-5) m.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(sw.lat, sw.lon), 16.0))
+        else m.animateCamera(CameraUpdateFactory.newLatLngBounds(LatLngBounds.Builder().include(LatLng(sw.lat, sw.lon)).include(LatLng(ne.lat, ne.lon)).build(), padding))
+    }
+}
+
+private val SOURCES = listOf("dm-areas", "dm-rotulos", "dm-rota", "dm-trajeto", "dm-desenho", "dm-pontos", "dm-marcas", "dm-drone")
+private const val EMPTY = "{\"type\":\"FeatureCollection\",\"features\":[]}"
+private fun json(f: List<Feature>) = if (f.isEmpty()) EMPTY else String(Gis.write(GisFormat.GEOJSON, f, "mapa").bytes)
+private fun line(p: List<GeoPoint>) = if (p.size < 2) emptyList() else listOf(Feature(Geometry.Line(p)))
+
+@SuppressLint("ClickableViewAccessibility")
+@Composable
+fun MapCanvas(
+    handle: MapHandle,
+    base: BaseMap,
+    customTiles: String,
+    areas: List<Area>,
+    selectedId: String?,
+    plan: SurveyPlan?,
+    modifier: Modifier = Modifier,
+    editor: PolygonEditor? = null,
+    editingId: String? = null,
+    picked: Pair<Int, Int>? = null,
+    track: List<GeoPoint> = emptyList(),
+    drone: DroneState? = null,
+    next: GeoPoint? = null,
+    draw: DrawActions? = null,
+    onTap: (GeoPoint) -> Unit = {},
+) {
+    val context = LocalContext.current
+    val density = context.resources.displayMetrics.density
+    val latestEditor by rememberUpdatedState(editor)
+    val latestDraw by rememberUpdatedState(draw)
+    val latestTap by rememberUpdatedState(onTap)
+    var style by remember { mutableStateOf<Style?>(null) }
+    val view = remember {
+        MapLibre.getInstance(context)
+        // TextureView: permite cantos arredondados e a janela flutuante sobre o vídeo.
+        MapView(context, MapLibreMapOptions.createFromAttributes(context).textureMode(true).logoEnabled(false)).apply { onCreate(null) }
+    }
+
+    val owner = LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        var started = false
+        var resumed = false
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> { view.onStart(); started = true }
+                Lifecycle.Event.ON_RESUME -> { view.onResume(); resumed = true }
+                Lifecycle.Event.ON_PAUSE -> { view.onPause(); resumed = false }
+                Lifecycle.Event.ON_STOP -> { view.onStop(); started = false }
+                else -> Unit
+            }
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose {
+            owner.lifecycle.removeObserver(observer)
+            if (resumed) view.onPause()
+            if (started) view.onStop()
+            handle.map = null
+            view.onDestroy()
+        }
+    }
+
+    LaunchedEffect(view) {
+        view.getMapAsync { m ->
+            m.uiSettings.isTiltGesturesEnabled = false
+            m.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(-14.2, -51.9), 3.4))
+            m.addOnMapClickListener { p ->
+                val g = GeoPoint(p.latitude, p.longitude)
+                latestDraw?.tap?.invoke(g) ?: latestTap(g)
+                true
+            }
+            handle.map = m
+        }
+        var grabbed = false
+        var moved = false
+        var startX = 0f
+        var startY = 0f
+        view.setOnTouchListener { _, e ->
+            val m = handle.map
+            val actions = latestDraw
+            if (m == null || actions == null) {
+                if (e.actionMasked == MotionEvent.ACTION_DOWN) view.parent?.requestDisallowInterceptTouchEvent(true)
+                return@setOnTouchListener false
+            }
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    val hit = latestEditor?.draft?.handles.orEmpty()
+                        // Enquanto o anel cresce, tocar perto de uma aresta deve criar ponto novo, não dividir a aresta.
+                        .filter { !(it.isMidpoint && latestEditor?.draft?.open == true) }
+                        .map { h -> val q: PointF = m.projection.toScreenLocation(LatLng(h.point.lat, h.point.lon)); h to hypot(q.x - e.x, q.y - e.y) / density }
+                        .filter { (h, d) -> d < if (h.isMidpoint) 18 else 26 }
+                        .minByOrNull { (h, d) -> d + if (h.isMidpoint) 8 else 0 }?.first
+                    // Dentro de telas roláveis, o gesto sobre o mapa pertence ao mapa.
+                    view.parent?.requestDisallowInterceptTouchEvent(true)
+                    grabbed = hit != null
+                    moved = false
+                    startX = e.x; startY = e.y
+                    if (hit != null) actions.grab(hit)
+                    grabbed
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (grabbed && (moved || hypot(e.x - startX, e.y - startY) > 6 * density)) {
+                        moved = true
+                        val p = m.projection.fromScreenLocation(PointF(e.x, e.y))
+                        actions.drag(GeoPoint(p.latitude, p.longitude))
+                    }
+                    grabbed
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    val was = grabbed
+                    if (was) actions.release(moved)
+                    grabbed = false
+                    was
+                }
+                else -> grabbed
+            }
+        }
+    }
+
+    LaunchedEffect(handle.map, base, customTiles) {
+        val m = handle.map ?: return@LaunchedEffect
+        style = null
+        val builder = when (base) {
+            BaseMap.STREETS -> Style.Builder().fromUri(MapStyles.STREETS_URL)
+            BaseMap.CUSTOM -> Style.Builder().fromJson(MapStyles.custom(customTiles))
+            BaseMap.SATELLITE -> Style.Builder().fromJson(MapStyles.satellite)
+        }
+        m.setStyle(builder) { s -> addLayers(s, density); style = s }
+    }
+
+    fun put(source: String, features: List<Feature>) { style?.takeIf { it.isFullyLoaded }?.getSourceAs<GeoJsonSource>(source)?.setGeoJson(json(features)) }
+
+    LaunchedEffect(style, areas, selectedId, editingId) {
+        val s = style ?: return@LaunchedEffect
+        val shown = areas.filter { it.id != editingId }
+        put("dm-areas", shown.map { Feature(Geometry.Polygon(it.polygon), null, mapOf("cor" to it.color, "larg" to if (it.id == selectedId) 3.5 else 1.8, "opac" to if (it.id == selectedId) 0.28 else 0.14)) })
+        // Rótulos viram imagem: assim aparecem offline, sem baixar fontes.
+        put("dm-rotulos", shown.take(300).map { a ->
+            val image = "rotulo-${a.id}-${a.name.hashCode()}-${a.polygon.hashCode()}"
+            if (s.isFullyLoaded) s.addImage(image, label(a.name, "${num(Measure.hectares(a.polygon), 2)} ha", density))
+            Feature(Geometry.Point(Measure.centroid(a.polygon)), null, mapOf("img" to image))
+        })
+    }
+    LaunchedEffect(style, plan) { put("dm-rota", plan?.blocks.orEmpty().flatMap { b -> line(b.waypoints.map { it.point.copy(alt = null) }) }) }
+    LaunchedEffect(style, track) { put("dm-trajeto", line(track.map { it.copy(alt = null) })) }
+    LaunchedEffect(style, editor, picked) {
+        val d = editor?.draft
+        put("dm-desenho", d?.rings.orEmpty().flatMapIndexed { i, r -> line(if (d!!.open && i == d.rings.lastIndex || r.size < 3) r else r + r.first()) })
+        put("dm-pontos", d?.handles.orEmpty().filter { !(it.isMidpoint && d!!.open) }.map { h ->
+            val on = !h.isMidpoint && picked == h.ring to h.index
+            Feature(Geometry.Point(h.point), null, mapOf("raio" to if (h.isMidpoint) 5.0 else 8.0, "cor" to if (on) "#FF6B6B" else if (h.isMidpoint) "#B4C0BE" else "#FFFFFF"))
+        })
+    }
+    val start = plan?.route()?.firstOrNull()
+    LaunchedEffect(style, start, next, drone?.homeLat, drone?.homeLon) {
+        fun mark(p: GeoPoint, color: String) = Feature(Geometry.Point(p.copy(alt = null)), null, mapOf("cor" to color))
+        val home = drone?.let { d -> if (d.homeLat != null && d.homeLon != null) GeoPoint(d.homeLat!!, d.homeLon!!) else null }
+        put("dm-marcas", listOfNotNull(start?.let { mark(it, "#5BD6A8") }, home?.let { mark(it, "#7DB3FF") }, next?.let { mark(it, "#FFB84D") }))
+    }
+    LaunchedEffect(style, drone?.lat, drone?.lon, drone?.headingDeg) {
+        put("dm-drone", if (drone?.lat != null && drone.lon != null) listOf(Feature(Geometry.Point(GeoPoint(drone.lat!!, drone.lon!!)), null, mapOf("rumo" to (drone.headingDeg ?: 0.0)))) else emptyList())
+    }
+
+    AndroidView(factory = { view }, modifier = modifier)
+}
+
+private fun addLayers(s: Style, density: Float) {
+    SOURCES.forEach { s.addSource(GeoJsonSource(it, EMPTY)) }
+    s.addImage("dm-seta", arrow(density))
+    fun color() = Expression.toColor(Expression.get("cor"))
+    s.addLayer(FillLayer("dm-areas-f", "dm-areas").withProperties(fillColor(color()), fillOpacity(Expression.get("opac"))))
+    s.addLayer(LineLayer("dm-areas-l", "dm-areas").withProperties(lineColor(color()), lineWidth(Expression.get("larg"))))
+    s.addLayer(LineLayer("dm-rota-l", "dm-rota").withProperties(lineColor("#5BD6A8"), lineWidth(2f), lineJoin("round")))
+    s.addLayer(LineLayer("dm-trajeto-l", "dm-trajeto").withProperties(lineColor("#FF6B8B"), lineWidth(3f), lineJoin("round")))
+    s.addLayer(LineLayer("dm-desenho-l", "dm-desenho").withProperties(lineColor("#FFFFFF"), lineWidth(2.5f), lineJoin("round")))
+    s.addLayer(SymbolLayer("dm-rotulos-s", "dm-rotulos").withProperties(iconImage(Expression.get("img")), iconAllowOverlap(false)))
+    s.addLayer(CircleLayer("dm-pontos-c", "dm-pontos").withProperties(circleColor(color()), circleRadius(Expression.get("raio")), circleStrokeColor("#0B1013"), circleStrokeWidth(2f)))
+    s.addLayer(CircleLayer("dm-marcas-c", "dm-marcas").withProperties(circleColor(color()), circleRadius(8f), circleStrokeColor("#0B1013"), circleStrokeWidth(2.5f)))
+    s.addLayer(SymbolLayer("dm-drone-s", "dm-drone").withProperties(iconImage("dm-seta"), iconRotate(Expression.get("rumo")), iconRotationAlignment("map"), iconAllowOverlap(true), iconIgnorePlacement(true)))
+}
+
+private fun arrow(k: Float): Bitmap {
+    val size = (40 * k).toInt()
+    val b = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val path = Path().apply { moveTo(20 * k, 4 * k); lineTo(33 * k, 35 * k); lineTo(20 * k, 28 * k); lineTo(7 * k, 35 * k); close() }
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    Canvas(b).apply {
+        paint.color = android.graphics.Color.WHITE; paint.style = Paint.Style.FILL; drawPath(path, paint)
+        paint.color = 0xFF0B1013.toInt(); paint.style = Paint.Style.STROKE; paint.strokeWidth = 2.5f * k; paint.strokeJoin = Paint.Join.ROUND; drawPath(path, paint)
+    }
+    return b
+}
+
+private fun label(name: String, area: String, k: Float): Bitmap {
+    val bold = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE; textSize = 13 * k; isFakeBoldText = true }
+    val light = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFD5DEDC.toInt(); textSize = 12 * k }
+    val title = if (name.length > 24) name.take(23) + "…" else name
+    val w = maxOf(bold.measureText(title), light.measureText(area)) + 20 * k
+    val b = Bitmap.createBitmap(w.toInt(), (42 * k).toInt(), Bitmap.Config.ARGB_8888)
+    Canvas(b).apply {
+        drawRoundRect(RectF(0f, 0f, w, 42 * k), 11 * k, 11 * k, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xB811181C.toInt() })
+        drawText(title, 10 * k, 17 * k, bold)
+        drawText(area, 10 * k, 34 * k, light)
+    }
+    return b
+}
