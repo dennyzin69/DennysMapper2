@@ -17,4 +17,6 @@ total=$(grep -oE ' tests="[0-9]+"' <<<"$suites" | tr -dc '0-9\n' | awk '{s+=$1} 
 bad=$(grep -oE ' (failures|errors)="[0-9]+"' <<<"$suites" | tr -dc '0-9\n' | awk '{s+=$1} END {print s+0}')
 check "Testes com falha (de $total)" "$bad" "0"
 if [ -n "$DJI_APP_KEY" ]; then echo "- ✅ Chave da DJI: incluída"; else echo "- ⚠️ Chave da DJI: ainda não cadastrada. O app planeja, mas não conecta ao drone"; fi
+signer=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+echo "- Assinatura: $("$signer" verify --print-certs "$apk" | sed -n "s/.*certificate SHA-256 digest: //p" | head -1)"
 [ $ok = 1 ]
