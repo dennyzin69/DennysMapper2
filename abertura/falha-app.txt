@@ -1,1 +1,0 @@
-O app fechou enquanto a SDK da DJI iniciava, sem gerar exceção.
