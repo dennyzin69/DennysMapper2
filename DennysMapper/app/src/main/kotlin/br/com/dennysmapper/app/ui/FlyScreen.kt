@@ -31,7 +31,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
 import br.com.dennysmapper.app.*
+import br.com.dennysmapper.drone.CameraSetting
 import br.com.dennysmapper.drone.DroneLink
+import br.com.dennysmapper.drone.RATIO_4_3
+import br.com.dennysmapper.drone.cameraLabel
 import br.com.dennysmapper.drone.DroneState
 import br.com.dennysmapper.geo.GeoPoint
 import br.com.dennysmapper.geo.Measure
@@ -42,7 +45,7 @@ import kotlin.math.roundToInt
 private enum class FlyView(val label: String) { MAP("Mapa"), CAMERA("Câmera"), SPLIT("Dividido") }
 
 @Composable
-fun FlyScreen(vm: AppViewModel, s: UiState, d: DroneState, startOnCamera: Boolean, back: () -> Unit, toMissions: () -> Unit) {
+fun FlyScreen(vm: AppViewModel, s: UiState, d: DroneState, startOnCamera: Boolean, back: () -> Unit, toPoints: () -> Unit, toMissions: () -> Unit) {
     var mode by rememberSaveable { mutableStateOf(if (startOnCamera) FlyView.CAMERA else FlyView.MAP) }
     var base by rememberSaveable { mutableStateOf(BaseMap.best(s.customTiles)) }
     var tools by rememberSaveable { mutableStateOf(false) }
@@ -84,11 +87,13 @@ fun FlyScreen(vm: AppViewModel, s: UiState, d: DroneState, startOnCamera: Boolea
         PanelLayout(main = {
             Box(Modifier.fillMaxSize()) {
             FlightViews(mode, { mode = it }, map = { m ->
-                MapCanvas(handle, base, s.customTiles, s.areas, s.selectedId, s.plan, m, track = s.track, drone = d, next = s.guidance?.let { route.getOrNull(it.nextIndex) }, phone = s.phone, done = s.done)
+                MapCanvas(handle, base, s.customTiles, s.areas, s.selectedId, s.plan, m, track = s.track, drone = d, next = s.guidance?.let { route.getOrNull(it.nextIndex) }, phone = s.phone, done = s.done, spots = s.spots)
             }, camera = { m ->
                 Box(m.background(Color.Black), contentAlignment = Alignment.Center) {
                     CameraView(vm.drone, Modifier.fillMaxSize())
                     if (!d.videoAvailable) Text("Sem vídeo", color = Soft, style = MaterialTheme.typography.bodySmall)
+                    // Com a câmera reta para baixo, o centro da imagem é o lugar exato sob o drone.
+                    else if ((d.gimbalPitch ?: 0.0) < -85) Text("+", color = Mint, style = MaterialTheme.typography.headlineLarge)
                 }
             })
             FlightDial(d, here, home, s.phone?.point, Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 30.dp))
@@ -105,6 +110,7 @@ fun FlyScreen(vm: AppViewModel, s: UiState, d: DroneState, startOnCamera: Boolea
                 GlassButton("Foto", Modifier.weight(1f), enabled = d.cameraConnected && !d.recording && !auto) { vm.command("Foto enviada") { takePhoto(it) } }
                 GlassButton(if (d.recording) "Parar vídeo" else "Gravar", Modifier.weight(1f), enabled = d.cameraConnected && !auto, active = d.recording) { val on = !d.recording; vm.command(if (on) "Gravando" else "Gravação encerrada") { setRecording(on, it) } }
             }
+            if (!auto) CollectPanel(vm, s, d, toPoints)
             GlassButton("Voltar para casa", Modifier.fillMaxWidth(), enabled = d.flying == true, color = Amber) { askReturn = true }
             if (s.guiding) GuidePanel(vm, s)
             else if (s.plan != null && !auto) GlassButton("Pilotar a rota manualmente", Modifier.fillMaxWidth()) { vm.startGuide() }
@@ -134,6 +140,10 @@ fun FlyScreen(vm: AppViewModel, s: UiState, d: DroneState, startOnCamera: Boolea
     )
 }
 
+private fun windName(sdk: String) = when (sdk) {
+    "NORTH" -> " N"; "NORTH_EAST" -> " NE"; "EAST" -> " L"; "SOUTH_EAST" -> " SE"; "SOUTH" -> " S"; "SOUTH_WEST" -> " SO"; "WEST" -> " O"; "NORTH_WEST" -> " NO"; else -> ""
+}
+
 /** Uma linha só, para sobrar altura na horizontal. Desliza para o lado quando não couber. */
 @Composable
 private fun TelemetryBar(d: DroneState, here: GeoPoint?, home: GeoPoint?, back: () -> Unit) = Row(
@@ -150,9 +160,15 @@ private fun TelemetryBar(d: DroneState, here: GeoPoint?, home: GeoPoint?, back: 
     Metric("Vertical", num(d.verticalSpeed, "m/s"))
     Metric("Até a decolagem", if (home != null && here != null) "${num(Measure.distanceM(home, here), 0)} m" else "—")
     Metric("Satélites", d.satellites?.toString() ?: "—")
+    Metric("Vento", num(d.windSpeed, "m/s") + (d.windFrom?.let { windName(it) } ?: ""), color = when (d.windLevel) { 2 -> Danger; 1 -> Amber; else -> Ink })
     Metric("Sinal", d.signalPercent?.let { "$it%" } ?: "—")
     Metric("Voo", d.flightTimeS?.let { "%d:%02d".format(it / 60, it % 60) } ?: "—")
     Metric("Fotos", if (d.cameraConnected) "${d.photoCount}" else "—")
+    Metric("Cabem", d.photosLeft?.let { "$it fotos" } ?: "—")
+    Metric("Foto", d.camera[CameraSetting.RATIO]?.let(::cameraLabel) ?: "—", color = if (d.camera[CameraSetting.RATIO].let { it == null || it == RATIO_4_3 }) Ink else Amber)
+    Metric("Obturador", d.camera[CameraSetting.SHUTTER]?.let(::cameraLabel) ?: "—")
+    Metric("ISO", d.camera[CameraSetting.ISO]?.let(::cameraLabel) ?: "—")
+    Metric("Temp. bateria", num(d.batteryTemperature, "°C", 0))
     Metric("Gimbal", num(d.gimbalPitch, "°", 0))
     Metric("Rumo", num(d.headingDeg, "°", 0))
     Metric("Modo", d.flightMode ?: "—")
@@ -236,6 +252,7 @@ private fun CameraTools(vm: AppViewModel, s: UiState, d: DroneState) = Glass(Mod
         GlassButton("Para baixo", enabled = d.aircraftConnected) { pitch = -90f; vm.command("Câmera para baixo") { setGimbalPitch(-90.0, it) } }
         GlassButton("Horizonte", enabled = d.aircraftConnected) { pitch = 0f; vm.command("Câmera no horizonte") { setGimbalPitch(0.0, it) } }
     }
+    CameraSettings(vm, d)
     s.plan?.let { p ->
         // O intervalo é arredondado para baixo: mais sobreposição, nunca menos.
         val seconds = max(p.photoIntervalS.toInt().toDouble(), if (s.form.raw) 5.0 else 2.0)

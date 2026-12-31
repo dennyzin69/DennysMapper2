@@ -1,0 +1,69 @@
+package br.com.dennysmapper.app
+
+import br.com.dennysmapper.drone.*
+import br.com.dennysmapper.geo.*
+import br.com.dennysmapper.gis.*
+import org.junit.Assert.*
+import org.junit.Test
+
+class ToolsTest {
+    private val spots = listOf(-15.8 to -47.9, -15.8 to -47.898, -15.802 to -47.898, -15.802 to -47.9).mapIndexed { i, (a, o) -> Spot("Ponto ${i + 1}", GeoPoint(a, o), 30.0 + i, 18, 1000L + i) }
+
+    @Test fun pontosVaoEVoltamDoArquivo() {
+        assertEquals(spots, Codec.decodeSpots(Codec.encodeSpots(spots)))
+        assertTrue(Codec.decodeSpots(Codec.encodeSpots(emptyList())).isEmpty())
+    }
+
+    @Test fun pontosExportamEmTodosOsFormatos() {
+        for (f in listOf(GisFormat.KML, GisFormat.KMZ, GisFormat.SHP_ZIP, GisFormat.GEOJSON, GisFormat.GPX)) {
+            val back = Gis.read(f, Gis.write(f, Codec.spotFeatures(spots), "Pontos").bytes.inputStream()).features.map { (it.geometry as Geometry.Point).p }
+            assertEquals("$f", 4, back.size)
+            back.zip(spots).forEach { (a, b) -> assertEquals(b.point.lat, a.lat, 1e-6); assertEquals(b.point.lon, a.lon, 1e-6) }
+        }
+    }
+
+    @Test fun pontosViramPoligono() {
+        val p = spotsPolygon(spots)
+        assertEquals(4, p.outer.size); assertTrue(Measure.hectares(p) in 4.6..4.9)
+        val back = Gis.read(GisFormat.SHP_ZIP, Gis.write(GisFormat.SHP_ZIP, listOf(Feature(Geometry.Polygon(p), "P")), "P").bytes.inputStream()).features.single().geometry as Geometry.Polygon
+        assertEquals(Measure.hectares(p), Measure.hectares(back.polygon), 1e-3)
+        for (bad in listOf(spots.take(2), listOf(spots[0], spots[2], spots[1], spots[3]))) try { spotsPolygon(bad); fail("aceitou contorno inválido") } catch (e: IllegalArgumentException) { }
+    }
+
+    @Test fun nomesDaCamera() {
+        assertEquals("4:3", cameraLabel(RATIO_4_3)); assertEquals("16:9", cameraLabel("RATIO_16COLON9")); assertEquals("1/800", cameraLabel("SHUTTER_SPEED1_800"))
+        assertEquals("-0,7", cameraLabel("NEG_0P7EV")); assertEquals("+1,0", cameraLabel("POS_1P0EV")); assertEquals("0", cameraLabel("NEG_0EV")); assertEquals("400", cameraLabel("ISO_400")); assertEquals("Automático", cameraLabel("ISO_AUTO"))
+    }
+
+    private val on = DroneState(aircraftConnected = true, flying = true, batteryPercent = 60, satellites = 18, signalPercent = 100, windLevel = 0)
+
+    @Test fun avisosDaMissao() {
+        val v = Announcer(); var t = 0L
+        fun step(d: DroneState, a: AutoStatus): List<String> { t += 100; return v.update(d, a, t).phrases.filter { it.sound != Sound.TELEMETRY }.map { it.text } }
+        step(on.copy(flying = false), AutoStatus())
+        assertEquals(listOf("Decolando"), step(on.copy(flying = false), AutoStatus(AutoPhase.TAKEOFF, total = 20)))
+        assertEquals(emptyList<String>(), step(on, AutoStatus(AutoPhase.TAKEOFF, total = 20)))
+        assertEquals(listOf("Missão iniciada"), step(on, AutoStatus(AutoPhase.FLYING, total = 20)))
+        assertEquals(listOf("Metade da missão concluída"), step(on, AutoStatus(AutoPhase.FLYING, total = 20, photos = 10)))
+        assertEquals(emptyList<String>(), step(on, AutoStatus(AutoPhase.FLYING, total = 20, photos = 11)))
+        assertEquals(listOf("Missão concluída. 20 fotos", "Drone voltando para casa"), step(on, AutoStatus(AutoPhase.DONE, total = 20, photos = 20, returning = true)))
+        // O drone confirma o retorno logo depois: não repete.
+        assertEquals(emptyList<String>(), step(on.copy(goingHome = true), AutoStatus(AutoPhase.DONE, total = 20, photos = 20, returning = true)))
+        assertEquals(listOf("Drone no chão"), step(on.copy(flying = false), AutoStatus(AutoPhase.DONE, total = 20, photos = 20)))
+    }
+
+    @Test fun alertasNaoRepetemToda_Hora() {
+        val v = Announcer(); var t = 0L; val said = ArrayList<String>()
+        fun step(d: DroneState) { t += 100; said += v.update(d, AutoStatus(), t).phrases.filter { it.sound != Sound.TELEMETRY }.map { it.text } }
+        step(on)
+        repeat(200) { step(on.copy(windLevel = it % 2)) }          // vento oscilando por 20 s
+        assertEquals(listOf("Alerta de vento forte"), said); said.clear()
+        for (b in 59 downTo 28) repeat(3) { step(on.copy(batteryPercent = b)) }
+        assertEquals(listOf("Bateria do drone em 50 por cento", "Bateria do drone em 40 por cento", "Bateria do drone em 30 por cento"), said); said.clear()
+        repeat(100) { step(on.copy(batteryPercent = 28, satellites = 7)) }
+        assertEquals(listOf("Sinal de GPS fraco"), said)
+        // Sem informação não há alerta.
+        said.clear(); step(DroneState(aircraftConnected = true, flying = true)); assertEquals(emptyList<String>(), said)
+        assertTrue(v.update(DroneState(aircraftConnected = true, flying = true, photoCount = 1), AutoStatus(), t + 100).photo)
+    }
+}

@@ -23,7 +23,7 @@ android {
         targetSdk = 35
         // Cada compilação no GitHub recebe um número maior, para o Android aceitar a atualização por cima.
         versionCode = 100 + (System.getenv("BUILD_NUMBER")?.toIntOrNull() ?: 0)
-        versionName = "0.5.2"
+        versionName = "0.6.0"
 
         // App Key da DJI: criada em developer.dji.com para o pacote br.com.dennysmapper.
         // Fica fora do código, na variável de ambiente (ou segredo do GitHub) DJI_APP_KEY.
@@ -32,6 +32,14 @@ android {
         buildConfigField("boolean", "HAS_DJI_KEY", djiKey.isNotEmpty().toString())
         // A SDK da DJI só traz bibliotecas nativas para arm64.
         ndk { abiFilters += "arm64-v8a" }
+    }
+    // Local fixo: o padrão do Android muda conforme o computador, e uma assinatura diferente impede atualizar por cima.
+    val testKey = File(System.getenv("HOME") ?: System.getProperty("user.home"), ".android/debug.keystore")
+    if (testKey.exists()) signingConfigs.getByName("debug") {
+        storeFile = testKey
+        storePassword = "android"
+        keyAlias = "androiddebugkey"
+        keyPassword = "android"
     }
     if (signing.isNotEmpty()) signingConfigs.create("release") {
         storeFile = rootProject.file(signing.getProperty("storeFile"))

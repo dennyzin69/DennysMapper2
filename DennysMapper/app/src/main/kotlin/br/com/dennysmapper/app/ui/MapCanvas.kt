@@ -36,6 +36,7 @@ import br.com.dennysmapper.app.BaseMap
 import br.com.dennysmapper.app.MapProbe
 import br.com.dennysmapper.app.MapStyles
 import br.com.dennysmapper.app.PhoneFix
+import br.com.dennysmapper.app.Spot
 import br.com.dennysmapper.app.route
 import br.com.dennysmapper.drone.DroneState
 import br.com.dennysmapper.geo.GeoPoint
@@ -96,7 +97,7 @@ class MapHandle {
     }
 }
 
-private val SOURCES = listOf("dm-areas", "dm-falhas", "dm-fotos", "dm-rotulos", "dm-rota", "dm-trajeto", "dm-desenho", "dm-pontos", "dm-marcas", "dm-precisao", "dm-celular", "dm-casa", "dm-drone", "dm-feito")
+private val SOURCES = listOf("dm-areas", "dm-falhas", "dm-fotos", "dm-rotulos", "dm-rota", "dm-trajeto", "dm-desenho", "dm-pontos", "dm-marcas", "dm-precisao", "dm-celular", "dm-casa", "dm-drone", "dm-feito", "dm-coleta", "dm-coleta-l")
 private const val EMPTY = "{\"type\":\"FeatureCollection\",\"features\":[]}"
 private fun json(f: List<Feature>) = if (f.isEmpty()) EMPTY else String(Gis.write(GisFormat.GEOJSON, f, "mapa").bytes)
 private fun line(p: List<GeoPoint>) = if (p.size < 2) emptyList() else listOf(Feature(Geometry.Line(p)))
@@ -121,6 +122,7 @@ fun MapCanvas(
     draw: DrawActions? = null,
     phone: PhoneFix? = null,
     done: List<Strip> = emptyList(),
+    spots: List<Spot> = emptyList(),
     onTap: (GeoPoint) -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -263,6 +265,15 @@ fun MapCanvas(
         put("dm-marcas", listOfNotNull(start?.let { mark(it, "#5BD6A8") }, next?.let { mark(it, "#FFB84D") }))
     }
     LaunchedEffect(style, done) { put("dm-feito", done.flatMap { line(listOf(it.a.copy(alt = null), it.b.copy(alt = null))) }) }
+    LaunchedEffect(style, spots) {
+        val s = style ?: return@LaunchedEffect
+        put("dm-coleta-l", if (spots.size < 2) emptyList() else line(spots.map { it.point } + if (spots.size > 2) listOf(spots[0].point) else emptyList()))
+        put("dm-coleta", spots.mapIndexed { i, p ->
+            val image = "coleta-${i + 1}"
+            if (s.isFullyLoaded) s.addImage(image, badge("${i + 1}", 0xFFC8F05A.toInt(), 0xFF0B1013.toInt(), 26, density))
+            Feature(Geometry.Point(p.point), null, mapOf("img" to image))
+        })
+    }
     LaunchedEffect(style, phone) {
         put("dm-celular", listOfNotNull(phone?.let { Feature(Geometry.Point(it.point)) }))
         put("dm-precisao", listOfNotNull(phone?.takeIf { it.accuracyM in 3.0..500.0 }?.let { f ->
@@ -293,7 +304,7 @@ fun MapCanvas(
 private fun addLayers(s: Style, density: Float) {
     SOURCES.forEach { s.addSource(GeoJsonSource(it, EMPTY)) }
     s.addImage("dm-seta", arrow(density))
-    s.addImage("dm-h", homeBadge(density))
+    s.addImage("dm-h", badge("H", 0xFFE86A17.toInt(), android.graphics.Color.WHITE, 34, density))
     fun color() = Expression.toColor(Expression.get("cor"))
     s.addLayer(FillLayer("dm-areas-f", "dm-areas").withProperties(fillColor(color()), fillOpacity(Expression.get("opac"))))
     s.addLayer(LineLayer("dm-areas-l", "dm-areas").withProperties(lineColor(color()), lineWidth(Expression.get("larg"))))
@@ -308,6 +319,8 @@ private fun addLayers(s: Style, density: Float) {
     s.addLayer(CircleLayer("dm-marcas-c", "dm-marcas").withProperties(circleColor(color()), circleRadius(8f), circleStrokeColor("#0B1013"), circleStrokeWidth(2.5f)))
     s.addLayer(FillLayer("dm-precisao-f", "dm-precisao").withProperties(fillColor("#3B8BFF"), fillOpacity(0.18f)))
     s.addLayer(CircleLayer("dm-celular-c", "dm-celular").withProperties(circleColor("#3B8BFF"), circleRadius(8f), circleStrokeColor("#FFFFFF"), circleStrokeWidth(3f)))
+    s.addLayer(LineLayer("dm-coleta-ls", "dm-coleta-l").withProperties(lineColor("#C8F05A"), lineWidth(1.8f), lineOpacity(0.8f)))
+    s.addLayer(SymbolLayer("dm-coleta-s", "dm-coleta").withProperties(iconImage(Expression.get("img")), iconAllowOverlap(true), iconIgnorePlacement(true)))
     s.addLayer(SymbolLayer("dm-casa-s", "dm-casa").withProperties(iconImage("dm-h"), iconAllowOverlap(true), iconIgnorePlacement(true)))
     s.addLayer(SymbolLayer("dm-drone-s", "dm-drone").withProperties(iconImage("dm-seta"), iconRotate(Expression.get("rumo")), iconRotationAlignment("map"), iconAllowOverlap(true), iconIgnorePlacement(true)))
 }
@@ -324,17 +337,17 @@ private fun arrow(k: Float): Bitmap {
     return b
 }
 
-/** "H" do ponto de decolagem, para onde o drone volta. */
-private fun homeBadge(k: Float): Bitmap {
-    val size = (34 * k).toInt()
+/** Círculo com borda branca e um texto curto: a base "H" e os pontos numerados. */
+private fun badge(text: String, fill: Int, ink: Int, dp: Int, k: Float): Bitmap {
+    val size = (dp * k).toInt()
     val b = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
     val c = size / 2f
     val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     Canvas(b).apply {
-        paint.color = android.graphics.Color.WHITE; drawCircle(c, c, 16 * k, paint)
-        paint.color = 0xFFE86A17.toInt(); drawCircle(c, c, 13.5f * k, paint)
-        paint.color = android.graphics.Color.WHITE; paint.textSize = 19 * k; paint.isFakeBoldText = true; paint.textAlign = Paint.Align.CENTER
-        drawText("H", c, c - (paint.ascent() + paint.descent()) / 2, paint)
+        paint.color = android.graphics.Color.WHITE; drawCircle(c, c, c * 0.96f, paint)
+        paint.color = fill; drawCircle(c, c, c * 0.8f, paint)
+        paint.color = ink; paint.textSize = c * if (text.length > 2) 0.8f else 1.1f; paint.isFakeBoldText = true; paint.textAlign = Paint.Align.CENTER
+        drawText(text, c, c - (paint.ascent() + paint.descent()) / 2, paint)
     }
     return b
 }

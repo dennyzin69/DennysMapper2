@@ -47,7 +47,7 @@ import br.com.dennysmapper.drone.DroneState
 import br.com.dennysmapper.drone.SdkPhase
 import kotlinx.coroutines.delay
 
-enum class Screen(val title: String) { HOME("Início"), FLY("Voo"), PLANS("Planos de voo"), MAP("Mapa"), PLAN("Plano de voo"), SETTINGS("Ajustes") }
+enum class Screen(val title: String) { HOME("Início"), FLY("Voo"), PLANS("Planos de voo"), MAP("Mapa"), PLAN("Plano de voo"), SETTINGS("Ajustes"), POINTS("Pontos coletados") }
 
 @Composable
 fun AppShell(vm: AppViewModel = viewModel()) {
@@ -98,11 +98,12 @@ fun AppShell(vm: AppViewModel = viewModel()) {
                 Crossfade(screen, Modifier.weight(1f), label = "tela") { t ->
                     when (t) {
                         Screen.HOME -> HomeScreen(vm, s, d) { to, cam -> camera = cam; go(to) }
-                        Screen.FLY -> FlyScreen(vm, s, d, camera, ::back) { go(Screen.PLANS) }
+                        Screen.FLY -> FlyScreen(vm, s, d, camera, ::back, { go(Screen.POINTS) }) { go(Screen.PLANS) }
                         Screen.PLANS -> PlansScreen(vm, s, ::go)
                         Screen.MAP -> MapsScreen(vm, s) { go(Screen.PLAN) }
                         Screen.PLAN -> MissionsScreen(vm, s) { camera = false; go(it) }
                         Screen.SETTINGS -> SettingsScreen(vm, s, d)
+                        Screen.POINTS -> PointsScreen(vm, s) { go(Screen.PLAN) }
                     }
                 }
             }
@@ -186,7 +187,8 @@ private fun HomeScreen(vm: AppViewModel, s: UiState, d: DroneState, go: (Screen,
     Text("Dennys Mapper", style = MaterialTheme.typography.headlineMedium, color = Ink)
     HomeCard("Câmera", if (d.aircraftConnected) "Imagem ao vivo e voo" else "Conecte o drone para ver a imagem", R.drawable.dennys_fly) { go(Screen.FLY, true) }
     HomeCard("Planos de voo", if (s.areas.isEmpty()) "Crie o primeiro talhão" else "${s.areas.size} talhões por cliente", R.drawable.dennys_missions) { go(Screen.PLANS, false) }
-    HomeCard("Ajustes", "Conexão, limites e satélite HD", R.drawable.dennys_settings) { go(Screen.SETTINGS, false) }
+    if (s.spots.isNotEmpty()) HomeCard("Pontos coletados", "${s.spots.size} pontos para exportar ou virar talhão", R.drawable.dennys_map) { go(Screen.POINTS, false) }
+    HomeCard("Ajustes", "Conexão, calibração, voz e limites", R.drawable.dennys_settings) { go(Screen.SETTINGS, false) }
     s.sessions.values.forEach { x ->
         Glass(Modifier.fillMaxWidth().clickable { vm.select(x.area.id); go(Screen.FLY, false) }) {
             Title("Continuar ${x.area.name}")

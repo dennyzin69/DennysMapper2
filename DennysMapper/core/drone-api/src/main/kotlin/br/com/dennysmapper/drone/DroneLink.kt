@@ -5,6 +5,28 @@ import kotlinx.coroutines.flow.StateFlow
 
 enum class SdkPhase { OFF, STARTING, REGISTERED, FAILED }
 
+/** Ajustes da câmera. Os valores são os nomes usados pela SDK; quem mostra traduz com [cameraLabel]. */
+enum class CameraSetting(val label: String) { RATIO("Formato da foto"), FORMAT("Arquivo"), EXPOSURE("Exposição"), SHUTTER("Obturador"), ISO("ISO"), EV("Compensação") }
+
+const val RATIO_4_3 = "RATIO_4COLON3"
+
+fun cameraLabel(value: String): String = when {
+    value == "RATIO_SQUARE" -> "1:1"
+    value.startsWith("RATIO_") -> value.removePrefix("RATIO_").replace("COLON", ":")
+    value == "RAW_JPEG" -> "JPEG + RAW"
+    value == "PROGRAM" -> "Automática"
+    value == "MANUAL" -> "Manual"
+    value == "SHUTTER_PRIORITY" -> "Prioridade do obturador"
+    value == "APERTURE_PRIORITY" -> "Prioridade da abertura"
+    value == "ISO_AUTO" || value == "SHUTTER_SPEED_AUTO" -> "Automático"
+    value.startsWith("ISO_") -> value.removePrefix("ISO_")
+    value.startsWith("SHUTTER_SPEED1_") -> "1/" + value.removePrefix("SHUTTER_SPEED1_").replace("DOT", ",")
+    value.startsWith("SHUTTER_SPEED") -> value.removePrefix("SHUTTER_SPEED").replace("DOT", ",") + " s"
+    value == "NEG_0EV" -> "0"
+    value.startsWith("NEG_") || value.startsWith("POS_") -> (if (value.startsWith("NEG_")) "-" else "+") + value.drop(4).removeSuffix("EV").replace("P", ",")
+    else -> value
+}
+
 /** Estado real informado pelo equipamento. null = não informado; nunca é preenchido com valor inventado. */
 data class DroneState(
     val sdk: SdkPhase = SdkPhase.OFF,
@@ -57,6 +79,25 @@ data class DroneState(
     val returnHeightM: Int? = null,
     /** O que o drone faz ao perder o sinal do controle. */
     val lostSignalAction: String? = null,
+    val camera: Map<CameraSetting, String> = emptyMap(),
+    /** Valores que a câmera diz aceitar. */
+    val cameraOptions: Map<CameraSetting, List<String>> = emptyMap(),
+    /** Fotos que ainda cabem no cartão. */
+    val photosLeft: Int? = null,
+    val windSpeed: Double? = null,
+    val windFrom: String? = null,
+    /** 0 = sem alerta, 1 = forte, 2 = muito forte. */
+    val windLevel: Int? = null,
+    val batteryTemperature: Double? = null,
+    val motorsOn: Boolean? = null,
+    val goingHome: Boolean = false,
+    val compassError: Boolean = false,
+    /** Etapa da calibração da bússola: IDLE, HORIZONTAL, VERTICAL, SUCCEEDED ou FAILED. */
+    val compassStep: String? = null,
+    /** Situação da calibração da IMU: CALIBRATING, SUCCESSFUL ou FAILED. */
+    val imuStep: String? = null,
+    val imuPending: List<String> = emptyList(),
+    val imuDone: Int = 0,
     /** O simulador do próprio drone está ligado: nada voa de verdade. */
     val simulator: Boolean = false,
     /** O simulador já foi usado: o drone precisa ser reiniciado antes de um voo real. */
@@ -97,8 +138,11 @@ interface DroneLink {
     /** Só tem efeito com o comando; precisa ser repetido várias vezes por segundo. */
     fun send(command: StickCommand)
     /** Deixa a câmera pronta para fotos avulsas; depois [shoot] dispara sem trocar de modo. */
-    fun preparePhotos(done: CommandResult)
+    fun preparePhotos(raw: Boolean, done: CommandResult)
     fun shoot(done: CommandResult)
+    fun setCamera(setting: CameraSetting, value: String, done: CommandResult)
+    fun calibrateCompass(start: Boolean, done: CommandResult)
+    fun calibrateImu(done: CommandResult)
     fun startSimulator(lat: Double, lon: Double, done: CommandResult)
     fun stopSimulator(done: CommandResult)
     /** [surface] é um android.view.Surface. */
@@ -121,7 +165,10 @@ class UnavailableDrone(private val reason: String) : DroneLink {
     override fun takeControl(done: CommandResult) = done(reason)
     override fun releaseControl(done: CommandResult) = done(reason)
     override fun send(command: StickCommand) = Unit
-    override fun preparePhotos(done: CommandResult) = done(reason)
+    override fun preparePhotos(raw: Boolean, done: CommandResult) = done(reason)
+    override fun setCamera(setting: CameraSetting, value: String, done: CommandResult) = done(reason)
+    override fun calibrateCompass(start: Boolean, done: CommandResult) = done(reason)
+    override fun calibrateImu(done: CommandResult) = done(reason)
     override fun shoot(done: CommandResult) = done(reason)
     override fun startSimulator(lat: Double, lon: Double, done: CommandResult) = done(reason)
     override fun stopSimulator(done: CommandResult) = done(reason)

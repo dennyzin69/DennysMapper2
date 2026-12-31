@@ -70,6 +70,10 @@ data class UiState(
     val obstacles: List<String> = emptyList(),
     val returnBattery: Int = 30,
     val phone: PhoneFix? = null,
+    val spots: List<Spot> = emptyList(),
+    val collecting: Boolean = false,
+    val voice: Boolean = true,
+    val volumes: Map<Sound, Int> = Sound.entries.associateWith { it.initial },
 ) {
     val session: Session? get() = sessions[selectedId]
     val done: List<Strip> get() = session?.done.orEmpty()
@@ -90,13 +94,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var loaded = false
     private val sessionsFile = SafeFile(File(app.filesDir, "andamento.geojson"))
     private val auto = AutoFlight(drone)
+    private val spotsFile = SafeFile(File(app.filesDir, "pontos.geojson"))
+    private val voice = Voice(app) { say(it) }
+    private val announcer = Announcer()
     private val gps = PhoneGps(app) { fix -> _state.update { it.copy(phone = fix) } }
     /** Missão que está no ar e o que já estava pronto antes desta bateria. */
     private var flying: Session? = null
 
     init {
         _state.update {
-            it.copy(maxHeight = prefs.getFloat("altura", 120f).toDouble(), maxDistance = prefs.getFloat("distancia", 500f).toDouble(), customTiles = prefs.getString("mapa", "").orEmpty(), landscape = prefs.getBoolean("horizontal", false), returnBattery = prefs.getInt("bateria_retorno", 30))
+            it.copy(maxHeight = prefs.getFloat("altura", 120f).toDouble(), maxDistance = prefs.getFloat("distancia", 500f).toDouble(), customTiles = prefs.getString("mapa", "").orEmpty(), landscape = prefs.getBoolean("horizontal", false), returnBattery = prefs.getInt("bateria_retorno", 30), voice = prefs.getBoolean("voz", true), volumes = Sound.entries.associateWith { k -> prefs.getInt("som_${k.name}", k.initial) })
         }
         viewModelScope.launch {
             val r = withContext(Dispatchers.IO) {
@@ -110,8 +117,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 .onSuccess { list -> _state.update { s -> s.copy(sessions = list.associateBy { it.area.id } + s.sessions) } }
                 .onFailure { e -> say("Não foi possível ler a missão em andamento: ${e.message}") }
         }
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { runCatching { spotsFile.read()?.let(Codec::decodeSpots).orEmpty() } }
+                .onSuccess { l -> _state.update { it.copy(spots = l + it.spots) } }.onFailure { e -> say("Não foi possível ler os pontos: ${e.message}") }
+        }
         // Fora da linha principal, para a tela ocupada não atrasar os comandos do drone.
-        viewModelScope.launch(Dispatchers.Default) { while (isActive) { autoTick(); delay(100) } }
+        viewModelScope.launch(Dispatchers.Default) { while (isActive) { autoTick(); announce(); delay(100) } }
         viewModelScope.launch { drone.state.collect(::onDrone) }
         viewModelScope.launch { while (isActive) { checkSafety(); delay(1000) } }
     }
@@ -338,7 +349,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun job(s: UiState): AutoJob? {
         val p = s.plan ?: return null
         val f = s.form.toParams()
-        return AutoJob(p.blocks, f.heightM, p.azimuthDeg, f.speedMs, p.geometry.photoSpacingM, p.lineSpacingM, s.form.gimbalPitch(), s.form.drone)
+        return AutoJob(p.blocks, f.heightM, f.speedMs, p.geometry.photoSpacingM, p.lineSpacingM, s.form.gimbalPitch(), s.form.drone, s.form.raw)
     }
 
     /** Começa a missão ou continua de onde ela parou. Só é chamado depois da confirmação do piloto. */
@@ -364,7 +375,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun onBackground() { gps.stop(); auto.pause("O app saiu da tela, então a missão foi pausada") }
     fun onForeground() = gps.start()
 
-    override fun onCleared() { gps.stop(); auto.pause("O app foi fechado") }
+    override fun onCleared() { gps.stop(); voice.close(); auto.pause("O app foi fechado") }
 
     /** Esquece o que já foi feito nesta área e volta à missão inteira. */
     fun restartMission() {
@@ -402,6 +413,94 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val list = _state.value.sessions.values
                 withContext(Dispatchers.IO) { runCatching { sessionsFile.write(Codec.encodeSessions(list)) } }.onFailure { say("Falha ao salvar o andamento: ${it.message}") }
             }
+        }
+    }
+
+    // ---------- Voz ----------
+
+    private fun volume(k: Sound) = _state.value.run { if (voice) volumes[k] ?: k.initial else 0 }
+
+    private fun announce() {
+        val s = _state.value
+        val out = announcer.update(drone.state.value, s.auto, SystemClock.elapsedRealtime())
+        if (out.photo) voice.shutter(volume(Sound.PHOTO))
+        // Avisos desligados saem antes, para não interromper os ligados.
+        out.phrases.filter { volume(it.sound) > 0 }.forEach { voice.speak(it.text, it.urgent, volume(it.sound)) }
+    }
+
+    fun setVoice(on: Boolean) { prefs.edit().putBoolean("voz", on).apply(); _state.update { it.copy(voice = on) } }
+
+    fun setVolume(k: Sound, volume: Int) { prefs.edit().putInt("som_${k.name}", volume).apply(); _state.update { it.copy(volumes = it.volumes + (k to volume)) } }
+
+    fun testSound(k: Sound) { if (k == Sound.PHOTO) voice.shutter(volume(k)) else voice.speak(k.sample, true, volume(k)) }
+
+    // ---------- Pontos coletados ----------
+
+    /** Média de 2 segundos com o drone parado, para reduzir a oscilação do GPS. */
+    fun collectSpot() {
+        if (_state.value.collecting) return
+        if (locked()) return
+        _state.update { it.copy(collecting = true) }
+        viewModelScope.launch {
+            val got = ArrayList<DroneState>()
+            var problem: String? = null
+            for (i in 0 until 10) {
+                val d = drone.state.value
+                problem = when {
+                    !d.aircraftConnected || d.lat == null || d.lon == null -> "O drone não informou a posição"
+                    (d.satellites ?: 0) < 10 -> "Poucos satélites para marcar um ponto confiável"
+                    (d.horizontalSpeed ?: 0.0) > 0.5 -> "Pare o drone sobre o local e tente de novo"
+                    else -> null
+                }
+                if (problem != null) break
+                got += d
+                delay(200)
+            }
+            if (problem != null) { _state.update { it.copy(collecting = false) }; say(problem); return@launch }
+            val spot = Spot(nextSpotName(), GeoPoint(got.map { it.lat!! }.average(), got.map { it.lon!! }.average()), got.mapNotNull { it.heightM }.takeIf { it.isNotEmpty() }?.average(), got.last().satellites, System.currentTimeMillis())
+            _state.update { it.copy(collecting = false, spots = it.spots + spot) }
+            voice.speak("${spot.name} coletado", false, volume(Sound.POINT))
+            saveSpots()
+        }
+    }
+
+    private fun nextSpotName() = "Ponto ${(_state.value.spots.mapNotNull { it.name.removePrefix("Ponto ").toIntOrNull() }.maxOrNull() ?: 0) + 1}"
+    fun renameSpot(id: String, name: String) { if (name.isNotBlank()) { _state.update { s -> s.copy(spots = s.spots.map { if (it.id == id) it.copy(name = name.trim()) else it }) }; saveSpots() } }
+    fun deleteSpot(id: String) { _state.update { s -> s.copy(spots = s.spots.filter { it.id != id }) }; saveSpots() }
+    fun clearSpots() { _state.update { it.copy(spots = emptyList()) }; saveSpots() }
+
+    private fun saveSpots() {
+        viewModelScope.launch {
+            saving.withLock {
+                val list = _state.value.spots
+                withContext(Dispatchers.IO) { runCatching { spotsFile.write(Codec.encodeSpots(list)) } }.onFailure { say("Falha ao salvar os pontos: ${it.message}") }
+            }
+        }
+    }
+
+    /** Transforma os pontos num talhão. Devolve true se deu certo. */
+    fun spotsToArea(): Boolean {
+        if (locked()) return false
+        val polygon = try { spotsPolygon(_state.value.spots) } catch (e: IllegalArgumentException) { say("${e.message}. Os pontos são ligados na ordem da coleta"); return false }
+        val n = _state.value.areas.size
+        val area = Area("Área ${n + 1}", polygon, color = AREA_COLORS[n % AREA_COLORS.size])
+        _state.update { it.copy(areas = it.areas + area) }
+        select(area.id); persist()
+        return true
+    }
+
+    fun exportSpots(uri: Uri, format: GisFormat, polygon: Boolean) {
+        val spots = _state.value.spots
+        viewModelScope.launch {
+            val r = runCatching {
+                withContext(Dispatchers.IO) {
+                    val features = if (polygon) spotsPolygon(spots).let { listOf(Feature(Geometry.Polygon(it), "Pontos coletados", mapOf("hectares" to Measure.hectares(it)))) } else Codec.spotFeatures(spots)
+                    val out = Gis.write(format, features, "Pontos coletados")
+                    (getApplication<Application>().contentResolver.openOutputStream(uri, "wt") ?: error("Destino indisponível")).use { it.write(out.bytes) }
+                    out.warnings
+                }
+            }
+            say(r.fold({ (listOf("Arquivo exportado") + it).joinToString("\n") }, { "Exportação falhou: ${it.message}" }))
         }
     }
 

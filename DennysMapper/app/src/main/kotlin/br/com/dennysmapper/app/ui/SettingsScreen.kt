@@ -70,6 +70,8 @@ fun SettingsScreen(vm: AppViewModel, s: UiState, d: DroneState) = ScrollScreen {
         OutlinedTextField(url, { url = it }, label = { Text("Chave ou endereço") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         GlassButton("Salvar fonte", Modifier.padding(top = 10.dp)) { vm.setTiles(url) }
     }
+    CalibrationPanel(vm, d)
+    SoundPanel(vm, s)
     Glass(Modifier.fillMaxWidth()) {
         Title("Simulador do drone")
         Text("O próprio drone finge que voa, sem ligar os motores. Serve para ver a missão inteira no mapa antes do primeiro voo. Tire as hélices, abra um plano e deixe o drone parado no chão.", color = Soft, modifier = Modifier.padding(vertical = 8.dp))

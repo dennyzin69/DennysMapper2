@@ -1,0 +1,87 @@
+package br.com.dennysmapper.app.ui
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import br.com.dennysmapper.app.AppViewModel
+import br.com.dennysmapper.app.Spot
+import br.com.dennysmapper.app.UiState
+import br.com.dennysmapper.app.spotsPolygon
+import br.com.dennysmapper.drone.DroneState
+import br.com.dennysmapper.geo.Measure
+import br.com.dennysmapper.gis.GisFormat
+import java.util.Locale
+
+/** Marca o lugar que está embaixo do drone. */
+@Composable
+fun CollectPanel(vm: AppViewModel, s: UiState, d: DroneState, toPoints: () -> Unit) = Glass(Modifier.fillMaxWidth()) {
+    Title("Coletar pontos")
+    if ((d.gimbalPitch ?: -90.0) > -85) GlassButton("Apontar câmera para baixo", Modifier.fillMaxWidth().padding(top = 8.dp), enabled = d.aircraftConnected) { vm.command("Câmera para baixo") { setGimbalPitch(-90.0, it) } }
+    else Text("Ponha a cruz da câmera sobre o local, pare e colete.", color = Soft, style = MaterialTheme.typography.bodySmall)
+    GlassButton(if (s.collecting) "Coletando, não mexa" else "Coletar ponto aqui", Modifier.fillMaxWidth().padding(top = 8.dp), enabled = d.flying == true && !s.collecting, active = d.flying == true) { vm.collectSpot() }
+    if (s.spots.isNotEmpty()) GlassButton("Ver os ${s.spots.size} pontos", Modifier.fillMaxWidth().padding(top = 8.dp)) { toPoints() }
+}
+
+@Composable
+fun PointsScreen(vm: AppViewModel, s: UiState, toPlan: () -> Unit) = ScrollScreen {
+    var polygon by rememberSaveable { mutableStateOf(false) }
+    var format by remember { mutableStateOf(GisFormat.KML) }
+    var editing by remember { mutableStateOf<Spot?>(null) }
+    var clear by remember { mutableStateOf(false) }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri -> uri?.let { vm.exportSpots(it, format, polygon) } }
+    if (s.spots.isEmpty()) {
+        Text("Nenhum ponto ainda. Na tela Câmera, leve o drone até o local e toque em Coletar ponto aqui.", color = Soft)
+        return@ScrollScreen
+    }
+    val shape = remember(s.spots) { runCatching { spotsPolygon(s.spots) } }
+    Glass(Modifier.fillMaxWidth()) {
+        Title("Usar os pontos")
+        Text(
+            shape.fold({ "Ligados na ordem da coleta: ${num(Measure.hectares(it), 3)} ha, perímetro ${num(Measure.perimeterM(it), 0)} m" }, { "Sem polígono: ${it.message}" }),
+            color = if (shape.isSuccess) Mint else Amber, modifier = Modifier.padding(vertical = 8.dp),
+        )
+        GlassButton("Criar talhão com estes pontos", Modifier.fillMaxWidth(), enabled = shape.isSuccess, active = shape.isSuccess) { if (vm.spotsToArea()) toPlan() }
+    }
+    Glass(Modifier.fillMaxWidth()) {
+        Title("Exportar")
+        Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            GlassButton("Como pontos", Modifier.weight(1f), active = !polygon) { polygon = false }
+            GlassButton("Como polígono", Modifier.weight(1f), enabled = shape.isSuccess, active = polygon) { polygon = true }
+        }
+        ButtonGrid(listOf(GisFormat.KML to "KML", GisFormat.SHP_ZIP to "Shapefile", GisFormat.KMZ to "KMZ", GisFormat.GEOJSON to "GeoJSON", GisFormat.GPX to "GPX"), 2) { (f, label), m ->
+            GlassButton(label, m, enabled = !polygon || shape.isSuccess) { format = f; save.launch("${if (polygon) "poligono" else "pontos"}.${f.extension}") }
+        }
+    }
+    Glass(Modifier.fillMaxWidth()) {
+        Title("${s.spots.size} pontos")
+        Text("Posição pelo GPS do drone, com erro de alguns metros. Não substitui GPS de precisão (RTK).", color = Soft, style = MaterialTheme.typography.bodySmall)
+        s.spots.forEach { p ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(p.name, color = Ink)
+                    Text("%.6f, %.6f".format(Locale.US, p.point.lat, p.point.lon) + (p.heightM?.let { " · ${num(it, 0)} m" } ?: ""), color = Soft, style = MaterialTheme.typography.bodySmall)
+                }
+                GlassButton("Editar") { editing = p }
+            }
+        }
+        GlassButton(if (clear) "Confirmar: apagar todos" else "Apagar todos", Modifier.fillMaxWidth().padding(top = 8.dp), color = Danger) { if (clear) { vm.clearSpots(); clear = false } else clear = true }
+    }
+    editing?.let { p ->
+        Panel({ editing = null }) {
+            var name by remember(p.id) { mutableStateOf(p.name) }
+            OutlinedTextField(name, { name = it }, label = { Text("Nome do ponto") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GlassButton("Salvar nome", active = true) { vm.renameSpot(p.id, name); editing = null }
+                GlassButton("Excluir ponto", color = Danger) { vm.deleteSpot(p.id); editing = null }
+            }
+        }
+    }
+}

@@ -121,11 +121,15 @@ object SurveyPlanner {
             val photos = ArrayList<GeoPoint>()
             var dist = 0.0
             var n = 0
+            var course: Double? = null
             for ((p, q) in wps.zipWithNext()) {
                 val a = frame.toLocal(p.point); val b = frame.toLocal(q.point)
                 val d = a.distanceTo(b)
                 dist += d
-                time += legTime(d, params.speedMs) + TURN_S
+                // O drone gira parado para voar sempre de frente.
+                val dir = atan2(b.x - a.x, b.y - a.y) * 180 / PI
+                time += legTime(d, params.speedMs) + TURN_S + (course?.let { abs(MissionPilot.angle(dir - it)) / MissionPilot.MAX_YAW } ?: 0.0)
+                course = dir
                 if (p.kind == WaypointKind.LINE_START && q.kind == WaypointKind.LINE_END) {
                     n++
                     val k = photoSteps(d, geom.photoSpacingM)

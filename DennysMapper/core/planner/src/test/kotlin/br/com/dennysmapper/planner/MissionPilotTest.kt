@@ -26,14 +26,14 @@ class MissionPilotTest {
         }
     }
 
-    private class Flight(val steps: List<Pair<Vec2, PilotStep>>, val drone: Drone, val pilot: MissionPilot) {
+    private class Flight(val steps: List<Pair<Vec2, PilotStep>>, val drone: Drone, val pilot: MissionPilot, val headings: List<Double>) {
         val last get() = steps.last().second
         val photos get() = steps.filter { it.second.photo }.map { it.first }
     }
 
     private fun fly(plan: SurveyPlan, params: SurveyParams, d: Drone, block: FlightBlock = plan.blocks[0], stopAtPhoto: Int = Int.MAX_VALUE, slow: Boolean = false, maxS: Double = 4000.0): Flight {
-        val pilot = MissionPilot(block, params.heightM, plan.azimuthDeg, params.speedMs, plan.geometry.photoSpacingM)
-        val log = ArrayList<Pair<Vec2, PilotStep>>()
+        val pilot = MissionPilot(block, params.heightM, params.speedMs, plan.geometry.photoSpacingM)
+        val log = ArrayList<Pair<Vec2, PilotStep>>(); val headings = ArrayList<Double>()
         val dt = 0.1
         var t = 0.0
         var seen = d.p; var seenV = d.v; var tick = 0
@@ -44,12 +44,13 @@ class MissionPilotTest {
             tick++
             val s = pilot.step(PilotInput(f.toGeo(seen), d.h, d.heading, seenV.y, seenV.x, dt))
             log += d.p to s
-            assertTrue(abs(s.command.vUp) <= 3.0 && hypot(s.command.vNorth, s.command.vEast) <= params.speedMs + 2.1 && abs(s.command.yawRateDeg) <= 30.0)
+            headings += d.heading
+            assertTrue(abs(s.command.vUp) <= 3.0 && hypot(s.command.vNorth, s.command.vEast) <= params.speedMs + 2.1 && abs(s.command.yawRateDeg) <= 40.0)
             if (log.count { it.second.photo } >= stopAtPhoto) break
             if (s.phase == PilotPhase.DONE || s.phase == PilotPhase.FAULT) break
             d.move(s.command, dt); t += dt
         }
-        return Flight(log, d, pilot)
+        return Flight(log, d, pilot, headings)
     }
 
     private fun distanceOutside(g: GeoPolygon, q: Vec2): Double {
@@ -73,6 +74,23 @@ class MissionPilotTest {
             run.photos.zip(plan.blocks[0].photos.map(f::toLocal)).forEach { (a, b) -> assertTrue("${a.distanceTo(b)}", a.distanceTo(b) < 2.5) }
             val first = run.steps.indexOfFirst { it.second.target > 0 }
             run.steps.drop(first).forEach { (q, _) -> assertEquals(0.0, distanceOutside(area, q), 1e-9) }
+        }
+    }
+
+    @Test fun voaSempreDeFrente() {
+        for (area in listOf(rect, u)) for (az in listOf(0.0, 33.0, 140.0)) {
+            val params = SurveyParams(heightM = 60.0, speedMs = 6.0, azimuthDeg = az); val plan = SurveyPlanner.plan(area, params)
+            val run = fly(plan, params, Drone(Vec2(-40.0, -30.0), 5.0, 200.0, Random(1)))
+            assertEquals(PilotPhase.DONE, run.last.phase)
+            var moving = 0
+            run.steps.zip(run.headings).forEach { (s, h) ->
+                val c = s.second.command
+                if (s.second.phase == PilotPhase.FLY && hypot(c.vNorth, c.vEast) > 3) {
+                    moving++
+                    assertTrue("andando de lado ou de ré", abs(MissionPilot.angle(atan2(c.vEast, c.vNorth) * 180 / PI - h)) < 30)
+                }
+            }
+            assertTrue(moving > 100)
         }
     }
 
@@ -111,7 +129,7 @@ class MissionPilotTest {
 
     @Test fun dronePresoInterrompe() {
         val params = SurveyParams(heightM = 50.0); val plan = SurveyPlanner.plan(rect, params)
-        val pilot = MissionPilot(plan.blocks[0], 50.0, plan.azimuthDeg, 6.0, 20.0)
+        val pilot = MissionPilot(plan.blocks[0], 50.0, 6.0, 20.0)
         var s = PilotStep(PilotCommand.HOVER, PilotPhase.CLIMB)
         var t = 0.0
         while (s.phase != PilotPhase.FAULT && t < 60) { s = pilot.step(PilotInput(f.toGeo(Vec2(-50.0, 0.0)), 50.0, plan.azimuthDeg, 0.0, 0.0, 0.1)); t += 0.1 }

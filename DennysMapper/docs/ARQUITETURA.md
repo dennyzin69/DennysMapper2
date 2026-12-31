@@ -1,4 +1,4 @@
-# Arquitetura (versão 0.5.2)
+# Arquitetura (versão 0.6.0)
 
 ```
 :app ─┬─ :core:planner ─── :core:geo
@@ -18,7 +18,7 @@
 Regras: `:core:*` nunca importa Android nem DJI. Dado não recebido fica nulo e aparece como "—".
 O voo automático usa Virtual Stick, igual no Mini 3 e no Mini 4 Pro, em três camadas:
 
-- `MissionPilot` (core/planner): lógica pura. Recebe posição e velocidade, devolve velocidade. Sobe, alinha, avança 6 m para conferir se o drone obedece na direção certa e só então voa a rota.
+- `MissionPilot` (core/planner): lógica pura. Recebe posição e velocidade, devolve velocidade. Sobe, alinha, voa sempre de frente (gira parado no fim de cada linha), avança 6 m para conferir se o drone obedece na direção certa e só então voa a rota.
 - `AutoFlight` (app): decolagem, tomada do comando, fotos, motivos de parada e retorno. Não depende do Android nem da SDK.
 - `DjiLink` (drone/dji): só repassa os comandos à SDK.
 
@@ -46,8 +46,11 @@ O Mini 3 informa o dono do comando como UNKNOWN mesmo depois de entregá-lo (iss
 | Qualidade das fotos, registro por foto (CSV) | Não iniciado | |
 | Recuperação de missão, relatório PDF | Não iniciado | |
 | Comparação e GeoTIFF, backup, exportação em lote | Não iniciado | |
-| Voo automático por Virtual Stick | Pronto, testado só em simulação no computador | `MissionPilot`, `AutoFlight` |
+| Voo automático por Virtual Stick | Voou no Mini 3 na 0.5.2; o giro no fim da linha (0.6.0) só em simulação | `MissionPilot`, `AutoFlight` |
 | Troca de bateria e replanejamento parcial | Pronto, testado só em simulação no computador | `Session`, `SurveyPlanner` |
+| Pontos coletados com o drone | Pronto, falta testar em campo | `Spot`, `PointsScreen` |
+| Ajustes da câmera e calibração | Pronto, falta testar com o drone | `CameraSettings`, `DjiLink` |
+| Avisos por voz | Pronto, falta ouvir no aparelho | `Announcer`, `Voice` |
 | Mini 4 Pro | Cálculo pronto, sem teste com o drone | `DroneModel` |
 | Waypoints, órbita, fachada | Não iniciado | |
 

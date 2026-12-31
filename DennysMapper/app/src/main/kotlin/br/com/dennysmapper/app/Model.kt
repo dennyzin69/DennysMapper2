@@ -2,6 +2,7 @@ package br.com.dennysmapper.app
 
 import br.com.dennysmapper.geo.GeoPoint
 import br.com.dennysmapper.geo.GeoPolygon
+import br.com.dennysmapper.geo.PolygonEditor
 import br.com.dennysmapper.gis.Feature
 import br.com.dennysmapper.gis.Geometry
 import br.com.dennysmapper.gis.Gis
@@ -101,6 +102,16 @@ data class Session(
     }
 }
 
+/** Ponto marcado com o drone parado no ar. A posição é a do drone, com a precisão do GPS dele. */
+data class Spot(val name: String, val point: GeoPoint, val heightM: Double?, val satellites: Int?, val takenAt: Long, val id: String = UUID.randomUUID().toString())
+
+/** Contorno na ordem em que os pontos foram coletados. */
+fun spotsPolygon(spots: List<Spot>): GeoPolygon {
+    require(spots.size >= 3) { "São necessários pelo menos 3 pontos" }
+    val ring = PolygonEditor.of(GeoPolygon(spots.map { it.point.copy(alt = null) })).toPolygon()
+    return ring
+}
+
 fun SurveyPlan.paths() = blocks.map { it.waypoints }
 
 /** Gravação em GeoJSON: os arquivos do app também abrem no QGIS. */
@@ -146,6 +157,17 @@ object Codec {
             x.done.map { Feature(Geometry.Line(listOf(it.a, it.b)), "Feito", mapOf(id, "meia_faixa" to it.halfWidthM.toString())) } +
             x.remaining.filter { it.size > 1 }.map { w -> Feature(Geometry.Line(w.map { it.point }), "Falta", mapOf(id, "tipos" to w.joinToString(",") { it.kind.name })) }
     }, "andamento").bytes
+
+    fun spotFeatures(list: List<Spot>) = list.map { p ->
+        Feature(Geometry.Point(p.point.copy(alt = p.heightM)), p.name, mapOf("altura_m" to p.heightM, "satelites" to p.satellites?.toLong(), "coletado" to p.takenAt, "ponto_id" to p.id))
+    }
+
+    fun encodeSpots(list: List<Spot>) = Gis.write(GisFormat.GEOJSON, spotFeatures(list), "pontos").bytes
+
+    fun decodeSpots(bytes: ByteArray) = Gis.read(GisFormat.GEOJSON, bytes.inputStream()).features.filter { it.geometry is Geometry.Point }.map { f ->
+        val g = (f.geometry as Geometry.Point).p
+        Spot(f.name ?: "Ponto", g.copy(alt = null), g.alt, f.properties["satelites"]?.toString()?.toDoubleOrNull()?.toInt(), (f.properties["coletado"] as? Long) ?: 0L, f.properties["ponto_id"]?.toString() ?: UUID.randomUUID().toString())
+    }
 
     fun decodeSessions(bytes: ByteArray): List<Session> {
         val all = Gis.read(GisFormat.GEOJSON, bytes.inputStream()).features

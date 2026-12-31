@@ -53,7 +53,10 @@ class AutoFlightTest {
         override fun takeControl(done: CommandResult) { if (refuseControl != null) done(refuseControl) else { control = true; enables++; done(null) } }
         override fun releaseControl(done: CommandResult) { if (refuseRelease > 0) { refuseRelease--; done("ocupado") } else { control = false; command = null; done(null) } }
         override fun send(command: StickCommand) { if (!control) sentWithoutControl++; this.command = command }
-        override fun preparePhotos(done: CommandResult) = done(null)
+        override fun preparePhotos(raw: Boolean, done: CommandResult) = done(null)
+        override fun setCamera(setting: CameraSetting, value: String, done: CommandResult) = done(null)
+        override fun calibrateCompass(start: Boolean, done: CommandResult) = done(null)
+        override fun calibrateImu(done: CommandResult) = done(null)
         override fun shoot(done: CommandResult) { if (refusePhotos) done("cartão cheio") else { photos++; done(null) } }
         override fun startSimulator(lat: Double, lon: Double, done: CommandResult) = done(null)
         override fun stopSimulator(done: CommandResult) = done(null)
@@ -61,7 +64,7 @@ class AutoFlightTest {
         override fun detachVideo(surface: Any) = Unit
     }
 
-    private fun job(p: SurveyPlan) = AutoJob(p.blocks, 50.0, p.azimuthDeg, 6.0, p.geometry.photoSpacingM, p.lineSpacingM, -90.0)
+    private fun job(p: SurveyPlan) = AutoJob(p.blocks, 50.0, 6.0, p.geometry.photoSpacingM, p.lineSpacingM, -90.0)
     private val plan = SurveyPlanner.plan(area, form.toParams())
 
     private fun run(a: AutoFlight, d: Fake, maxS: Int = 2000, until: () -> Boolean = { !a.status.phase.active }): Boolean {

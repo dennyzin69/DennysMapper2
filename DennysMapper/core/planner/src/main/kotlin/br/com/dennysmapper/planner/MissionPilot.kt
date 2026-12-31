@@ -24,6 +24,7 @@ data class PilotStep(
     val target: Int = 0,
     val total: Int = 0,
     val fault: String? = null,
+    val turning: Boolean = false,
 )
 
 /**
@@ -33,7 +34,6 @@ data class PilotStep(
 class MissionPilot(
     private val block: FlightBlock,
     private val heightM: Double,
-    private val azimuthDeg: Double,
     private val speedMs: Double,
     private val photoSpacingM: Double,
 ) {
@@ -55,6 +55,18 @@ class MissionPilot(
     private var fault: String? = null
     private var probeFrom: Vec2? = null
     private var probeS = 0.0
+    /** Direção da frente do drone no trecho atual: ele voa sempre de frente, nunca de ré. */
+    private var course = 0.0
+    private var aligned = false
+
+    private fun bearing(a: Vec2, b: Vec2) = (atan2(b.x - a.x, b.y - a.y) * 180 / PI + 360) % 360
+
+    private fun legCourse(): Double {
+        // Trecho curto demais para valer um giro: já aponta para o seguinte.
+        var k = target
+        while (k < points.lastIndex && points[k].distanceTo(points[k - 1]) < SHORT_LEG) k++
+        return bearing(points[k - 1], points[k])
+    }
     private val shots = ArrayList<Vec2>()
     private val finished = ArrayList<Pair<Vec2, Vec2>>()
 
@@ -79,7 +91,11 @@ class MissionPilot(
         if (phase == PilotPhase.DONE || phase == PilotPhase.FAULT) return out(PilotCommand.HOVER)
         val p = frame.toLocal(i.position)
         val up = ((heightM - i.heightM) * 0.8).coerceIn(-MAX_DOWN, MAX_UP)
-        val turn = angle(azimuthDeg - i.headingDeg)
+        if (phase == PilotPhase.CLIMB) course = when {
+            p.distanceTo(points[0]) > 10 || points.size < 2 -> bearing(p, points[0])
+            else -> bearing(points[0], points[1])
+        }
+        val turn = angle(course - i.headingDeg)
         val yaw = if (abs(turn) < 1) 0.0 else (turn * 1.2).coerceIn(-MAX_YAW, MAX_YAW)
 
         when (phase) {
@@ -91,19 +107,19 @@ class MissionPilot(
             }
             PilotPhase.ALIGN -> {
                 if (abs(turn) < 5) { phase = PilotPhase.PROBE; probeFrom = p; reset() }
-                else if (!progress(abs(turn), i.dtS, 2.0)) return fail("O drone não está girando para a direção das linhas")
+                else if (!progress(abs(turn), i.dtS, 2.0)) return fail(NO_TURN)
                 return out(PilotCommand(vUp = up, yawRateDeg = yaw))
             }
             // Avança alguns metros devagar e confere se foi mesmo para a frente, antes de voar a rota.
             PilotPhase.PROBE -> {
                 val moved = p - (probeFrom ?: p)
-                val a = azimuthDeg * PI / 180
+                val a = course * PI / 180
                 val ahead = Vec2(sin(a), cos(a))
                 val d = hypot(moved.x, moved.y)
                 probeS += i.dtS
                 if (d >= PROBE_M) {
                     if (moved.dot(ahead) / d < 0.6) return fail("O drone foi para o lado errado do comando")
-                    phase = PilotPhase.FLY; reset()
+                    phase = PilotPhase.FLY; aligned = true; reset()
                 } else if (probeS > PROBE_MAX_S) return fail("O drone não respondeu ao comando de avançar")
                 return out(PilotCommand(ahead.y * PROBE_MS, ahead.x * PROBE_MS, up, yaw))
             }
@@ -111,6 +127,17 @@ class MissionPilot(
         }
 
         // ---------- Voo ----------
+        if (!aligned) {
+            if (abs(turn) < 5) { aligned = true; reset() }
+            else {
+                if (!progress(abs(turn), i.dtS, 2.0)) return fail(NO_TURN)
+                // Gira parado, segurando o ponto contra o vento.
+                val back = (from ?: p) - p
+                val m = hypot(back.x, back.y)
+                val hold = if (m < 0.3) Vec2(0.0, 0.0) else back * (min(m * 0.5, 1.5) / m)
+                return out(PilotCommand(hold.y, hold.x, up, yaw)).copy(turning = true)
+            }
+        }
         val goal = points[target]
         val start = from
         var photo = false
@@ -133,6 +160,8 @@ class MissionPilot(
             if (target == points.lastIndex) { phase = PilotPhase.DONE; return out(PilotCommand.HOVER, photo) }
             from = goal
             target++
+            course = legCourse()
+            aligned = false
             reset()
             if (surveying) {
                 val l = points[target].distanceTo(goal)
@@ -177,7 +206,9 @@ class MissionPilot(
     companion object {
         const val MAX_UP = 3.0
         const val MAX_DOWN = 2.0
-        const val MAX_YAW = 30.0
+        const val MAX_YAW = 40.0
+        private const val SHORT_LEG = 3.0
+        private const val NO_TURN = "O drone não está girando para a direção da linha"
         const val HEIGHT_TOLERANCE = 1.0
         private const val PROBE_M = 6.0
         private const val PROBE_MS = 2.5

@@ -37,9 +37,10 @@ data class AutoStatus(
 
 /** Tudo o que o voo precisa saber, já calculado pelo planejador. */
 data class AutoJob(
-    val blocks: List<FlightBlock>, val heightM: Double, val azimuthDeg: Double, val speedMs: Double,
+    val blocks: List<FlightBlock>, val heightM: Double, val speedMs: Double,
     val photoSpacingM: Double, val lineSpacingM: Double, val gimbalPitch: Double,
     val model: DroneModel = DroneModel.MINI_3,
+    val raw: Boolean = false,
 )
 
 /**
@@ -99,7 +100,7 @@ class AutoFlight(private val drone: DroneLink) {
         status = AutoStatus(total = job.blocks.sumOf { it.photos.size }, revision = status.revision + 1)
         drone.setGimbalPitch(job.gimbalPitch) {}
         val t = token
-        drone.preparePhotos(guard(t) { e -> if (e != null) stop("A câmera não aceitou o modo de foto: $e") })
+        drone.preparePhotos(job.raw, guard(t) { e -> if (e != null) stop("A câmera não aceitou o modo de foto: $e") })
         if (!status.phase.active && status.phase == AutoPhase.PAUSED) return status.message
         if (d.flying == true) handover(now) else {
             phase(AutoPhase.TAKEOFF, now, "Decolando")
@@ -128,7 +129,7 @@ class AutoFlight(private val drone: DroneLink) {
 
     private fun strips(p: MissionPilot, j: AutoJob) = p.flown().map { (a, b) -> Strip(a, b, j.lineSpacingM / 2) }
 
-    private fun newPilot() { pilot = job!!.run { MissionPilot(blocks[block], heightM, azimuthDeg, speedMs, photoSpacingM) } }
+    private fun newPilot() { pilot = job!!.run { MissionPilot(blocks[block], heightM, speedMs, photoSpacingM) } }
 
     private fun handover(now: Long) {
         phase(AutoPhase.HANDOVER, now, "Assumindo o comando")
@@ -196,16 +197,16 @@ class AutoFlight(private val drone: DroneLink) {
         when (status.phase) {
             AutoPhase.TAKEOFF -> {
                 val hovering = d.flying == true && (d.heightM ?: 0.0) > 0.8 && abs(d.verticalSpeed ?: 9.0) < 0.3
-                if (hovering && now - since > 4000) handover(now)
+                if (hovering && now - since > 2000) handover(now)
                 else if (now - since > 25_000) stop("A decolagem não terminou")
             }
             AutoPhase.HANDOVER -> {
                 val waited = now - since
                 if (granted) drone.send(StickCommand(0.0, 0.0, 0.0, 0.0))
                 when {
-                    granted && d.appInControl == true && (d.appMode == true || waited > 6000) -> phase(AutoPhase.FLYING, now, PilotPhase.CLIMB.label)
+                    granted && d.appInControl == true && (d.appMode == true || waited > 3000) -> phase(AutoPhase.FLYING, now, PilotPhase.CLIMB.label)
                     // Logo após a decolagem o primeiro pedido às vezes não vale, mesmo aceito.
-                    waited > 3000 && asked < 2 -> ask()
+                    waited > 1500 && asked < 2 -> ask()
                     waited > 9000 -> stop("O drone não entregou o comando ao app${reason(d)}.\nEnvie isto ao Claude: aceito=$granted, ligado=${d.appInControl}, dono=${d.controlOwner}, modo=${d.flightMode}, motivo=${d.controlReason}")
                 }
             }
@@ -248,7 +249,7 @@ class AutoFlight(private val drone: DroneLink) {
             return if (block > j.blocks.lastIndex) stop("Missão concluída. Voltando para casa", home = true, done = true)
             else { newPilot(); stop("Bloco $block de ${j.blocks.size} concluído. O próximo fica fora da ligação segura da área: confira o caminho e toque em Continuar") }
         }
-        status = status.copy(step = s.phase.label)
+        status = status.copy(step = if (s.turning) "Girando para a próxima linha" else s.phase.label)
     }
 
     /** Tenta de novo uma vez; três fotos seguidas perdidas param a missão, para não voar à toa. */

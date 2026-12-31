@@ -3,9 +3,11 @@ package br.com.dennysmapper.drone.dji
 import android.content.Context
 import android.os.SystemClock
 import android.view.Surface
+import br.com.dennysmapper.drone.CameraSetting
 import br.com.dennysmapper.drone.CommandResult
 import br.com.dennysmapper.drone.DroneLink
 import br.com.dennysmapper.drone.DroneState
+import br.com.dennysmapper.drone.RATIO_4_3
 import br.com.dennysmapper.drone.SdkPhase
 import br.com.dennysmapper.drone.StickCommand
 import dji.open.pilot.client.manager.ServerState
@@ -19,8 +21,14 @@ import dji.sdk.keyvalue.key.GimbalKey
 import dji.sdk.keyvalue.key.KeyTools
 import dji.sdk.keyvalue.key.ProductKey
 import dji.sdk.keyvalue.key.RemoteControllerKey
+import dji.sdk.keyvalue.value.camera.CameraExposureCompensation
+import dji.sdk.keyvalue.value.camera.CameraExposureMode
+import dji.sdk.keyvalue.value.camera.CameraISO
 import dji.sdk.keyvalue.value.camera.CameraMode
+import dji.sdk.keyvalue.value.camera.CameraShutterSpeed
+import dji.sdk.keyvalue.value.camera.PhotoFileFormat
 import dji.sdk.keyvalue.value.camera.PhotoIntervalShootSettings
+import dji.sdk.keyvalue.value.camera.PhotoRatio
 import dji.sdk.keyvalue.value.common.ComponentIndexType
 import dji.sdk.keyvalue.value.common.EmptyMsg
 import dji.sdk.keyvalue.value.common.LocationCoordinate2D
@@ -118,6 +126,11 @@ object DjiLink : DroneLink {
         KeyManager.getInstance().listen(key, this, true) { _, value -> _state.update { s -> s.change(value) } }
     }
 
+    private fun <E : Enum<E>> camera(setting: CameraSetting, value: DJIKeyInfo<E>, range: DJIKeyInfo<List<E>>) {
+        on(value, main) { v -> copy(camera = if (v == null) camera - setting else camera + (setting to v.name)) }
+        on(range, main) { l -> copy(cameraOptions = cameraOptions + (setting to l.orEmpty().map { it.name }.filter { it != "UNKNOWN" })) }
+    }
+
     private val sticks = DoubleArray(4)
 
     private fun now() = SystemClock.elapsedRealtime()
@@ -149,9 +162,26 @@ object DjiLink : DroneLink {
             if (ok) copy(homeLat = p!!.latitude, homeLon = p.longitude) else this
         }
         on(FlightControllerKey.KeyIsFlying) { copy(flying = it) }
-        on(FlightControllerKey.KeyFlightMode) { m -> copy(appMode = m?.let { it == FlightMode.VIRTUAL_STICK }) }
+        on(FlightControllerKey.KeyFlightMode) { m -> copy(appMode = m?.let { it == FlightMode.VIRTUAL_STICK }, goingHome = m == FlightMode.GO_HOME) }
         on(FlightControllerKey.KeyFlightModeString) { copy(flightMode = it) }
         on(FlightControllerKey.KeyFlightTimeInSeconds) { copy(flightTimeS = it?.div(10)) } // vem em décimos de segundo
+        on(FlightControllerKey.KeyWindSpeed) { copy(windSpeed = it?.div(10.0)) } // vem em décimos de m/s
+        on(FlightControllerKey.KeyWindDirection) { copy(windFrom = it?.name) }
+        on(FlightControllerKey.KeyWindWarning) { copy(windLevel = it?.name?.removePrefix("LEVEL_")?.toIntOrNull()) }
+        on(FlightControllerKey.KeyAreMotorsOn) { copy(motorsOn = it) }
+        on(FlightControllerKey.KeyCompassHasError) { copy(compassError = it == true) }
+        on(FlightControllerKey.KeyCompassCalibrationStatus) { copy(compassStep = it?.name) }
+        on(FlightControllerKey.KeyIMUCalibrationInfo) { i ->
+            copy(imuStep = i?.calibrationState?.name, imuPending = i?.orientationsToCalibrate.orEmpty().map { it.name }, imuDone = i?.orientationsCalibrated.orEmpty().size)
+        }
+        on(BatteryKey.KeyBatteryTemperature, main) { copy(batteryTemperature = it) }
+        camera(CameraSetting.RATIO, CameraKey.KeyPhotoRatio, CameraKey.KeyPhotoRatioRange)
+        camera(CameraSetting.FORMAT, CameraKey.KeyPhotoFileFormat, CameraKey.KeyPhotoFileFormatRange)
+        camera(CameraSetting.EXPOSURE, CameraKey.KeyExposureMode, CameraKey.KeyExposureModeRange)
+        camera(CameraSetting.SHUTTER, CameraKey.KeyShutterSpeed, CameraKey.KeyShutterSpeedRange)
+        camera(CameraSetting.ISO, CameraKey.KeyISO, CameraKey.KeyISORange)
+        camera(CameraSetting.EV, CameraKey.KeyExposureCompensation, CameraKey.KeyExposureCompensationRange)
+        on(CameraKey.KeyCameraStorageInfos, main) { i -> copy(photosLeft = i?.cameraStorageInfoList.orEmpty().firstOrNull { it.storageType == i?.currentStorageType }?.availablePhotoCount) }
         on(FlightControllerKey.KeyGoHomeHeight) { copy(returnHeightM = it) }
         on(FlightControllerKey.KeyFailsafeAction) { copy(lostSignalAction = it?.name) }
         on(RemoteControllerKey.KeyBatteryInfo) { copy(controllerBattery = it?.batteryPercent?.takeIf { p -> p in 0..100 }) }
@@ -280,7 +310,44 @@ object DjiLink : DroneLink {
         VirtualStickManager.getInstance().sendVirtualStickAdvancedParam(param)
     }
 
-    override fun preparePhotos(done: CommandResult) = ready(done) { mode(CameraMode.PHOTO_NORMAL, done) { done(null) } }
+    override fun setCamera(setting: CameraSetting, value: String, done: CommandResult) = ready(done) {
+        fun <T> put(info: DJIKeyInfo<T>, v: T) = KeyManager.getInstance().setValue(KeyTools.createKey(info, main), v, simple(done))
+        when (setting) {
+            // Estes dois só mudam com a câmera no modo de foto.
+            CameraSetting.RATIO -> mode(CameraMode.PHOTO_NORMAL, done) { put(CameraKey.KeyPhotoRatio, PhotoRatio.valueOf(value)) }
+            CameraSetting.FORMAT -> mode(CameraMode.PHOTO_NORMAL, done) { put(CameraKey.KeyPhotoFileFormat, PhotoFileFormat.valueOf(value)) }
+            CameraSetting.EXPOSURE -> put(CameraKey.KeyExposureMode, CameraExposureMode.valueOf(value))
+            CameraSetting.SHUTTER -> put(CameraKey.KeyShutterSpeed, CameraShutterSpeed.valueOf(value))
+            CameraSetting.ISO -> put(CameraKey.KeyISO, CameraISO.valueOf(value))
+            CameraSetting.EV -> put(CameraKey.KeyExposureCompensation, CameraExposureCompensation.valueOf(value))
+        }
+    }
+
+    /** O planejamento supõe foto 4:3. Só impede a missão se a câmera disser que continua em outro formato. */
+    override fun preparePhotos(raw: Boolean, done: CommandResult) = ready(done) {
+        setCamera(CameraSetting.RATIO, RATIO_4_3) { e ->
+            val ratio = _state.value.camera[CameraSetting.RATIO]
+            if (e != null && ratio != null && ratio != RATIO_4_3) done("a foto não mudou para 4:3. $e")
+            else setCamera(CameraSetting.FORMAT, if (raw) "RAW_JPEG" else "JPEG") { done(null) }
+        }
+    }
+
+    // ---------- Calibração ----------
+
+    private fun onGround(done: CommandResult): Boolean {
+        val s = _state.value
+        if (s.flying == false && s.motorsOn != true) return true
+        done("Só é possível com o drone no chão e os motores desligados")
+        return false
+    }
+
+    override fun calibrateCompass(start: Boolean, done: CommandResult) = ready(done) {
+        if (!start) act(FlightControllerKey.KeyStopCompassCalibration, null, done)
+        else if (onGround(done)) act(FlightControllerKey.KeyStartCompassCalibration, null, done)
+    }
+
+    override fun calibrateImu(done: CommandResult) = ready(done) { if (onGround(done)) act(FlightControllerKey.KeyStartIMUCalibration, null, done) }
+
     override fun shoot(done: CommandResult) = ready(done) { act(CameraKey.KeyStartShootPhoto, main, done) }
 
     override fun startSimulator(lat: Double, lon: Double, done: CommandResult) = ready(done) {
