@@ -2,14 +2,16 @@
 
 - ✅ Abertura
 - ⚠️ Aberto sem a SDK da DJI, incompatível com o celular virtual
-- ✅ Tela Mapas
-- ✅ Tela Missões
-- ✅ Tela Voar
-- ✅ Tela Ajustes
-- ✅ Tela Início
-- ✅ Horizontal: Mapas
-- ✅ Horizontal: Missões
-- ✅ Horizontal: Voar
-- ✅ Horizontal: Ajustes
+- ✅ Retrato: Início
+- ✅ Retrato: Planos de voo
+- ✅ Retrato: Criar voo
+- ✅ Retrato: Câmera
+- ✅ Retrato: Voo no mapa
+- ✅ Retrato: Ajustes
 - ✅ Horizontal: Início
+- ✅ Horizontal: Planos de voo
+- ✅ Horizontal: Criar voo
+- ✅ Horizontal: Câmera
+- ✅ Horizontal: Voo no mapa
+- ✅ Horizontal: Ajustes
 - ❌ Segunda abertura: o app fechou
