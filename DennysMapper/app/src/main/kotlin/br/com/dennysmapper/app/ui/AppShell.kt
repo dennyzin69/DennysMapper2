@@ -2,18 +2,21 @@ package br.com.dennysmapper.app.ui
 
 import android.app.Activity
 import android.content.pm.ActivityInfo
+import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -22,14 +25,19 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import br.com.dennysmapper.app.AppViewModel
 import br.com.dennysmapper.app.BaseMap
@@ -37,20 +45,36 @@ import br.com.dennysmapper.app.R
 import br.com.dennysmapper.app.UiState
 import br.com.dennysmapper.drone.DroneState
 import br.com.dennysmapper.drone.SdkPhase
-import br.com.dennysmapper.geo.Measure
 import kotlinx.coroutines.delay
 
-enum class Tab(val label: String, @DrawableRes val icon: Int) {
-    HOME("Início", R.drawable.dennys_home), FLY("Voar", R.drawable.dennys_fly), MISSIONS("Missões", R.drawable.dennys_missions),
-    MAPS("Mapas", R.drawable.dennys_map), SETTINGS("Ajustes", R.drawable.dennys_settings),
-}
+enum class Screen(val title: String) { HOME("Início"), FLY("Voo"), PLANS("Planos de voo"), MAP("Mapa"), PLAN("Plano de voo"), SETTINGS("Ajustes") }
 
 @Composable
 fun AppShell(vm: AppViewModel = viewModel()) {
     val s by vm.state.collectAsState()
     val d by vm.drone.state.collectAsState()
-    var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
+    var stack by rememberSaveable { mutableStateOf(arrayListOf(Screen.HOME)) }
+    var camera by rememberSaveable { mutableStateOf(false) }
+    val screen = stack.last()
+    fun go(to: Screen) {
+        // Voltar a uma tela já aberta não empilha outra igual.
+        val i = stack.indexOf(to)
+        stack = ArrayList(if (i >= 0) stack.take(i + 1) else stack + to)
+    }
+    fun back() { if (stack.size > 1) stack = ArrayList(stack.dropLast(1)) }
+    BackHandler(stack.size > 1) { back() }
+
     val view = LocalView.current
+    LaunchedEffect(screen, s.auto.phase.active) { view.keepScreenOn = screen == Screen.FLY || s.auto.phase.active }
+    val owner = LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        val observer = LifecycleEventObserver { _, e ->
+            if (e == Lifecycle.Event.ON_RESUME) vm.onForeground() else if (e == Lifecycle.Event.ON_STOP) vm.onBackground()
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+
     Surface(Modifier.fillMaxSize(), color = Night) {
         BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))) {
             val wide = maxWidth > maxHeight
@@ -66,43 +90,43 @@ fun AppShell(vm: AppViewModel = viewModel()) {
             LaunchedEffect(s.landscape) {
                 (view.context as? Activity)?.requestedOrientation = if (s.landscape) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             }
-            // A navegação tem área própria: nada do conteúdo passa por baixo dela.
-            Box(Modifier.fillMaxSize().padding(start = if (wide) RAIL else 0.dp, bottom = if (wide) 0.dp else BAR)) {
-                Crossfade(tab, label = "tela") { t ->
+            Column(Modifier.fillMaxSize()) {
+                if (screen != Screen.HOME && screen != Screen.FLY) Row(Modifier.fillMaxWidth().background(BarColor).padding(end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    BackArrow { back() }
+                    Title(screen.title)
+                }
+                Crossfade(screen, Modifier.weight(1f), label = "tela") { t ->
                     when (t) {
-                        Tab.HOME -> HomeScreen(vm, s, d) { tab = it }
-                        Tab.FLY -> FlyScreen(vm, s, d) { tab = Tab.MISSIONS }
-                        Tab.MISSIONS -> MissionsScreen(vm, s) { tab = it }
-                        Tab.MAPS -> MapsScreen(vm, s) { tab = Tab.MISSIONS }
-                        Tab.SETTINGS -> SettingsScreen(vm, s, d)
+                        Screen.HOME -> HomeScreen(vm, s, d) { to, cam -> camera = cam; go(to) }
+                        Screen.FLY -> FlyScreen(vm, s, d, camera, ::back) { go(Screen.PLANS) }
+                        Screen.PLANS -> PlansScreen(vm, s, ::go)
+                        Screen.MAP -> MapsScreen(vm, s) { go(Screen.PLAN) }
+                        Screen.PLAN -> MissionsScreen(vm, s) { camera = false; go(it) }
+                        Screen.SETTINGS -> SettingsScreen(vm, s, d)
                     }
                 }
-                s.message?.let { m ->
-                    LaunchedEffect(m) { delay(6000); vm.say(null) }
-                    Glass(Modifier.align(Alignment.BottomCenter).padding(12.dp).widthIn(max = 480.dp).clickable { vm.say(null) }, fill = Color(0xF5151C20)) { Text(m, style = MaterialTheme.typography.bodyMedium) }
-                }
             }
-            if (wide) Column(Modifier.align(Alignment.CenterStart).width(RAIL).fillMaxHeight().background(BarColor), verticalArrangement = Arrangement.SpaceEvenly) {
-                Tab.entries.forEach { NavItem(it, it == tab, Modifier.fillMaxWidth()) { tab = it } }
-            } else Row(Modifier.align(Alignment.BottomCenter).height(BAR).fillMaxWidth().background(BarColor), verticalAlignment = Alignment.CenterVertically) {
-                Tab.entries.forEach { NavItem(it, it == tab, Modifier.weight(1f)) { tab = it } }
+            // Com a missão no ar, parar fica a um toque em qualquer tela.
+            if (s.auto.phase.active && screen != Screen.FLY) StopButton(Modifier.align(Alignment.TopCenter).padding(top = 6.dp)) { vm.pauseAuto() }
+            s.message?.let { m ->
+                LaunchedEffect(m) { delay(6000); vm.say(null) }
+                Glass(Modifier.align(Alignment.BottomCenter).padding(12.dp).widthIn(max = 480.dp).clickable { vm.say(null) }, fill = Color(0xF5151C20)) { Text(m, style = MaterialTheme.typography.bodyMedium) }
             }
         }
     }
 }
 
-private val RAIL = 72.dp
-private val BAR = 64.dp
 private val BarColor = Color(0xFF11181C)
 
 @Composable
-private fun NavItem(t: Tab, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val color = if (on) Mint else Soft
-    Column(modifier.clickable(onClick = onClick).padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(painterResource(t.icon), contentDescription = null, tint = color, modifier = Modifier.size(24.dp))
-        Text(t.label, style = MaterialTheme.typography.labelSmall, color = color, maxLines = 1)
-    }
+fun BackArrow(onClick: () -> Unit) = Box(Modifier.size(48.dp).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+    Text("‹", color = Ink, style = MaterialTheme.typography.headlineMedium)
 }
+
+@Composable
+fun StopButton(modifier: Modifier = Modifier, onClick: () -> Unit) = Box(
+    modifier.clip(RoundedCornerShape(18.dp)).background(Danger).clickable(onClick = onClick).padding(horizontal = 28.dp, vertical = 14.dp), contentAlignment = Alignment.Center,
+) { Text("PARAR", color = Night, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
 
 /**
  * Área principal com painel lateral (horizontal) ou inferior (vertical). O painel nunca cobre a área
@@ -158,28 +182,33 @@ fun connectionText(d: DroneState) = when {
 }
 
 @Composable
-private fun HomeScreen(vm: AppViewModel, s: UiState, d: DroneState, go: (Tab) -> Unit) = ScrollScreen {
+private fun HomeScreen(vm: AppViewModel, s: UiState, d: DroneState, go: (Screen, Boolean) -> Unit) = ScrollScreen {
     Text("Dennys Mapper", style = MaterialTheme.typography.headlineMedium, color = Ink)
-    Glass(Modifier.fillMaxWidth()) {
-        Title("Equipamento")
-        Text(connectionText(d), color = if (d.sdk == SdkPhase.FAILED) Amber else Soft, modifier = Modifier.padding(vertical = 8.dp))
-        if (d.aircraftConnected) MetricGrid(listOf(
-            "Bateria" to (d.batteryPercent?.let { "$it%" } ?: "—"), "Satélites" to (d.satellites?.toString() ?: "—"), "Sinal" to (d.signalPercent?.let { "$it%" } ?: "—"),
-        ), 3)
-        Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            GlassButton("Abrir voo") { go(Tab.FLY) }
-            GlassButton("Ver conexão") { go(Tab.SETTINGS) }
+    HomeCard("Câmera", if (d.aircraftConnected) "Imagem ao vivo e voo" else "Conecte o drone para ver a imagem", R.drawable.dennys_fly) { go(Screen.FLY, true) }
+    HomeCard("Planos de voo", if (s.areas.isEmpty()) "Crie o primeiro talhão" else "${s.areas.size} talhões por cliente", R.drawable.dennys_missions) { go(Screen.PLANS, false) }
+    HomeCard("Ajustes", "Conexão, limites e satélite HD", R.drawable.dennys_settings) { go(Screen.SETTINGS, false) }
+    s.sessions.values.forEach { x ->
+        Glass(Modifier.fillMaxWidth().clickable { vm.select(x.area.id); go(Screen.FLY, false) }) {
+            Title("Continuar ${x.area.name}")
+            Text("Missão começada, com partes a voar", color = Amber)
         }
     }
     Glass(Modifier.fillMaxWidth()) {
-        Title("Missões recentes")
-        if (s.missions.isEmpty()) Text("Desenhe ou importe uma área em Mapas e gere a primeira missão.", color = Soft, modifier = Modifier.padding(top = 8.dp))
-        s.missions.take(4).forEach { m ->
-            Column(Modifier.fillMaxWidth().clickable { vm.openMission(m); go(Tab.MISSIONS) }.padding(vertical = 10.dp)) {
-                Text(m.name, color = Ink)
-                Text(listOf(m.area.client, m.area.farm, "${num(Measure.hectares(m.area.polygon), 2)} ha").filter { it.isNotBlank() }.joinToString(" · "), color = Soft, style = MaterialTheme.typography.bodySmall)
-            }
+        Title("Equipamento")
+        Text(connectionText(d), color = if (d.sdk == SdkPhase.FAILED) Amber else Soft, modifier = Modifier.padding(vertical = 8.dp))
+        if (d.controllerConnected) MetricGrid(listOf(
+            "Drone" to (d.batteryPercent?.let { "$it%" } ?: "—"), "Controle" to (d.controllerBattery?.let { "$it%" } ?: "—"), "Satélites" to (d.satellites?.toString() ?: "—"),
+        ), 3)
+    }
+}
+
+@Composable
+private fun HomeCard(title: String, detail: String, @DrawableRes icon: Int, onClick: () -> Unit) = Glass(Modifier.fillMaxWidth().clickable(onClick = onClick), padding = 18.dp) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(painterResource(icon), contentDescription = null, tint = Mint, modifier = Modifier.size(34.dp))
+        Column(Modifier.padding(start = 16.dp).weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleLarge, color = Ink)
+            Text(detail, color = Soft)
         }
-        GlassButton("Desenhar ou importar área", Modifier.padding(top = 10.dp)) { go(Tab.MAPS) }
     }
 }

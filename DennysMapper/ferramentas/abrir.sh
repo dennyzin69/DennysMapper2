@@ -19,10 +19,22 @@ adb logcat -c; start; sleep 25; note "Abertura" 1-inicio
 # A biblioteca da DJI não roda neste processador; o app abre sem ela na segunda tentativa e as telas são testadas assim.
 alive || { start; sleep 15; }
 tap "Continuar" || tap "CONTINUAR" && { sleep 6; echo "- ⚠️ Aberto sem a SDK da DJI, incompatível com o celular virtual" >> "$report"; }
-i=2; for t in "Mapas" "Missões" "Voar" "Ajustes" "Início"; do alive || { start; sleep 10; }; if tap "$t"; then sleep 8; note "Tela $t" "$i-tela"; else echo "- ❌ Tela $t: não consegui abrir" >> "$report"; adb exec-out screencap -p > "$out/$i-tela.png"; fi; i=$((i+1)); done
+back() { adb shell input keyevent 4; sleep 2; }
+# Percorre o app como uma pessoa faria: Início, planos, desenho, câmera e ajustes. uso: passeio PREFIXO ROTULO
+passeio() {
+  p=$1; r=$2; alive || { start; sleep 10; }
+  note "$r: Início" "${p}1-inicio"
+  if tap "Planos de voo"; then sleep 4; note "$r: Planos de voo" "${p}2-planos"
+    if tap "Criar voo"; then sleep 9; note "$r: Criar voo" "${p}3-criar"; tap "Cancelar"; sleep 1; back; else echo "- ❌ $r: Criar voo não abriu" >> "$report"; fi
+    back
+  else echo "- ❌ $r: Planos de voo não abriu" >> "$report"; fi
+  if tap "Câmera"; then sleep 8; note "$r: Câmera" "${p}4-camera"; tap "Mapa"; sleep 6; note "$r: Voo no mapa" "${p}5-voo"; back; else echo "- ❌ $r: Câmera não abriu" >> "$report"; fi
+  if tap "Ajustes"; then sleep 4; note "$r: Ajustes" "${p}6-ajustes"; back; else echo "- ❌ $r: Ajustes não abriu" >> "$report"; fi
+}
+passeio r "Retrato"
 # As mesmas telas na horizontal, como o celular fica no controle.
 adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation 1; sleep 5
-i=1; for t in "Mapas" "Missões" "Voar" "Ajustes" "Início"; do if tap "$t"; then sleep 8; note "Horizontal: $t" "h$i-tela"; else echo "- ❌ Horizontal: $t não abriu" >> "$report"; fi; i=$((i+1)); done
+passeio h "Horizontal"
 adb shell settings put system user_rotation 0; i=7
 adb shell am force-stop $pkg; sleep 2; start; sleep 12; note "Segunda abertura" "$i-reabertura"
 adb logcat -d -b crash > "$out/falhas.txt"; adb logcat -d | grep -E "AndroidRuntime|dennysmapper|DEBUG  *:" | tail -400 > "$out/registro.txt"

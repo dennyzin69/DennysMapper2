@@ -1,0 +1,283 @@
+package br.com.dennysmapper.app
+
+import br.com.dennysmapper.drone.Blocker
+import br.com.dennysmapper.drone.CommandResult
+import br.com.dennysmapper.drone.DroneLink
+import br.com.dennysmapper.drone.DroneState
+import br.com.dennysmapper.drone.MissionEnvelope
+import br.com.dennysmapper.drone.SafetyGate
+import br.com.dennysmapper.drone.SafetyLimits
+import br.com.dennysmapper.drone.StickCommand
+import br.com.dennysmapper.geo.GeoPoint
+import br.com.dennysmapper.geo.Measure
+import br.com.dennysmapper.planner.FlightBlock
+import br.com.dennysmapper.planner.MissionPilot
+import br.com.dennysmapper.planner.PilotCommand
+import br.com.dennysmapper.planner.PilotInput
+import br.com.dennysmapper.planner.PilotPhase
+import br.com.dennysmapper.planner.Strip
+import br.com.dennysmapper.planner.Waypoint
+import kotlin.math.abs
+import kotlin.math.hypot
+
+enum class AutoPhase(val active: Boolean) { IDLE(false), TAKEOFF(true), HANDOVER(true), FLYING(true), PAUSED(false), DONE(false) }
+
+data class AutoStatus(
+    val phase: AutoPhase = AutoPhase.IDLE,
+    val step: String = "",
+    /** Por que parou, ou como terminou. */
+    val message: String? = null,
+    val photos: Int = 0,
+    val total: Int = 0,
+    val photoFailures: Int = 0,
+    val returning: Boolean = false,
+    /** Cresce a cada foto ou parada: sinal para salvar o progresso. */
+    val revision: Int = 0,
+)
+
+/** Tudo o que o voo precisa saber, já calculado pelo planejador. */
+data class AutoJob(
+    val blocks: List<FlightBlock>, val heightM: Double, val azimuthDeg: Double, val speedMs: Double,
+    val photoSpacingM: Double, val lineSpacingM: Double, val gimbalPitch: Double,
+    val model: DroneModel = DroneModel.MINI_3,
+)
+
+/**
+ * Conduz a missão no drone: decolagem, tomada do comando, voo, fotos e devolução ao piloto.
+ * Não depende da SDK nem do Android. [tick] deve ser chamado cerca de 10 vezes por segundo.
+ *
+ * Regra geral: na dúvida, para no ar e devolve o comando. Só a bateria baixa e o fim da missão mandam voltar para casa.
+ */
+class AutoFlight(private val drone: DroneLink) {
+    @Volatile var status = AutoStatus()
+        private set
+    private var job: AutoJob? = null
+    private var block = 0
+    private var pilot: MissionPilot? = null
+    private val flown = ArrayList<Strip>()
+    private var since = 0L
+    private var last = 0L
+    private var granted = false
+    private var confirmed = false
+    private var token = 0
+    private var badShots = 0
+    private var place: GeoPoint? = null
+    private var placeAt = 0L
+    private var releaseTries = 0
+    private var releaseAt = 0L
+    private var goHomeAfter = false
+    private var doneAt = 0L
+
+    /** Motivos para não começar. Vazio = pode começar. */
+    fun obstacles(job: AutoJob?, d: DroneState, limits: SafetyLimits, now: Long): List<String> {
+        val out = ArrayList<String>()
+        if (job == null || job.blocks.isEmpty()) return listOf("Gere uma missão")
+        val home = point(d.homeLat, d.homeLon)
+        val far = if (home == null) 0.0 else job.blocks.flatMap { it.waypoints }.maxOf { distance(home, it.point) }
+        SafetyGate.beforeStart(d.telemetry(now), MissionEnvelope(job.heightM, far), limits.copy(maxTelemetryAgeMs = 3000), pilotConfirmed = true)
+            .forEach { out += if (it == Blocker.TOO_FAR) "A rota chega a ${far.toInt()} m da decolagem. O limite nos Ajustes é ${limits.maxDistanceM.toInt()} m" else it.message }
+        d.aircraftModel?.let { m -> if (!job.model.matches(m)) out += "A missão foi calculada para o ${job.model.label}, mas o drone conectado é $m" }
+        if (!d.cameraConnected) out += "Câmera desconectada"
+        if (d.recording) out += "Pare a gravação de vídeo"
+        if (d.headingDeg == null || d.vNorth == null || d.vEast == null || d.flying == null) out += "Faltam dados de voo do drone"
+        if (d.simulatorUsed && !d.simulator) out += "O simulador foi usado: desligue e ligue o drone e feche e abra o app"
+        if (d.stick > STICK) out += "Solte os manches do controle"
+        return out
+    }
+
+    @Synchronized
+    fun start(job: AutoJob, now: Long, limits: SafetyLimits): String? {
+        if (status.phase.active) return "A missão já está em andamento"
+        val d = drone.state.value
+        obstacles(job, d, limits, now).firstOrNull()?.let { return it }
+        this.job = job
+        block = 0; flown.clear(); badShots = 0; granted = false; confirmed = false; last = now; goHomeAfter = false; releaseTries = 0; place = null; doneAt = 0
+        token++
+        newPilot()
+        status = AutoStatus(total = job.blocks.sumOf { it.photos.size }, revision = status.revision + 1)
+        drone.setGimbalPitch(job.gimbalPitch) {}
+        val t = token
+        drone.preparePhotos(guard(t) { e -> if (e != null) stop("A câmera não aceitou o modo de foto: $e") })
+        if (!status.phase.active && status.phase == AutoPhase.PAUSED) return status.message
+        if (d.flying == true) handover(now) else {
+            phase(AutoPhase.TAKEOFF, now, "Decolando")
+            drone.takeOff(guard(t) { e -> if (e != null) stop("O drone recusou a decolagem: $e") })
+        }
+        return null
+    }
+
+    /** Para no ar e devolve o comando ao piloto. */
+    @Synchronized
+    fun pause(why: String = "Missão pausada") { if (status.phase.active) stop(why) }
+
+    @Synchronized
+    fun returnHome() { if (status.phase.active) stop("Missão pausada. Voltando para casa", home = true) }
+
+    @Synchronized
+    fun reset() { if (!status.phase.active) { status = AutoStatus(revision = status.revision); job = null; pilot = null } }
+
+    /** O que já foi fotografado e o que falta desta execução. */
+    @Synchronized
+    fun progress(): Pair<List<Strip>, List<List<Waypoint>>> {
+        val j = job ?: return emptyList<Strip>() to emptyList()
+        val p = pilot ?: return flown.toList() to j.blocks.drop(block).map { it.waypoints }
+        return (flown + strips(p, j)) to (listOf(p.remainder()) + j.blocks.drop(block + 1).map { it.waypoints }).filter { it.isNotEmpty() }
+    }
+
+    private fun strips(p: MissionPilot, j: AutoJob) = p.flown().map { (a, b) -> Strip(a, b, j.lineSpacingM / 2) }
+
+    private fun newPilot() { pilot = job!!.run { MissionPilot(blocks[block], heightM, azimuthDeg, speedMs, photoSpacingM) } }
+
+    private fun handover(now: Long) {
+        phase(AutoPhase.HANDOVER, now, "Assumindo o comando")
+        drone.takeControl(guard(token) { e -> if (e != null) stop("O drone não entregou o comando ao app: $e") else granted = true })
+    }
+
+    /** Ignora respostas que chegam depois de a missão ter parado. */
+    private fun guard(t: Int, block: (String?) -> Unit): CommandResult = { e -> synchronized(this) { if (t == token && (status.phase.active || status.phase == AutoPhase.IDLE)) block(e) } }
+
+    private fun phase(p: AutoPhase, now: Long, step: String) { since = now; status = status.copy(phase = p, step = step) }
+
+    private fun stop(why: String, home: Boolean = false, done: Boolean = false) {
+        val hadControl = granted || status.phase == AutoPhase.HANDOVER || status.phase == AutoPhase.FLYING
+        token++
+        status = status.copy(phase = if (done) AutoPhase.DONE else AutoPhase.PAUSED, step = "", message = why, returning = false, revision = status.revision + 1)
+        goHomeAfter = home
+        releaseTries = 0
+        if (hadControl) { if (drone.state.value.appInControl == true) runCatching { drone.send(StickCommand(0.0, 0.0, 0.0, 0.0)) }; release() } else goHome()
+    }
+
+    private fun release() {
+        releaseTries++
+        releaseAt = last
+        val t = token
+        drone.releaseControl { e -> synchronized(this) { if (t == token && !status.phase.active) { if (e == null) { granted = false; releaseTries = 0; goHome() } } } }
+    }
+
+    private fun goHome() {
+        if (!goHomeAfter) return
+        goHomeAfter = false
+        val t = token
+        status = status.copy(returning = true)
+        drone.startReturnHome { e ->
+            synchronized(this) { if (t == token && e != null) status = status.copy(returning = false, message = "${status.message}\nO retorno foi recusado: $e. Assuma o controle e traga o drone.") }
+        }
+    }
+
+    @Synchronized
+    fun tick(now: Long, limits: SafetyLimits) {
+        val d = drone.state.value
+        val dt = ((now - last) / 1000.0).coerceIn(0.0, 0.5)
+        last = now
+        if (!status.phase.active) return afterStop(d, now)
+        val j = job ?: return
+
+        // ---- Motivos para parar, do mais grave ao menos grave ----
+        if (!d.aircraftConnected) return stop("Conexão perdida. O drone segue a ação de perda de sinal configurada nele")
+        if (d.pausePressed) return stop("Pausada pelo botão do controle")
+        if (d.stick > STICK) return stop("Você mexeu nos manches: o comando é seu")
+        // Folga nos limites para uma rajada não interromper uma missão planejada rente ao limite.
+        val loose = limits.copy(maxHeightM = limits.maxHeightM + 3, maxDistanceM = limits.maxDistanceM + 15, maxTelemetryAgeMs = 2000)
+        val here = point(d.lat, d.lon)
+        val home = point(d.homeLat, d.homeLon)
+        val bad = SafetyGate.inFlight(d.telemetry(now), if (here != null && home != null) distance(here, home) else null, loose)
+        if (status.phase != AutoPhase.TAKEOFF && bad.isNotEmpty()) {
+            return if (bad == setOf(Blocker.LOW_BATTERY)) stop("Bateria em ${d.batteryPercent ?: "?"}%: voltando para casa. Troque a bateria e toque em Continuar", home = true)
+            else stop(bad.joinToString(". ") { it.message })
+        }
+
+        when (status.phase) {
+            AutoPhase.TAKEOFF -> {
+                val hovering = d.flying == true && (d.heightM ?: 0.0) > 0.8 && abs(d.verticalSpeed ?: 9.0) < 0.3
+                if (hovering && now - since > 4000) handover(now)
+                else if (now - since > 25_000) stop("A decolagem não terminou")
+            }
+            AutoPhase.HANDOVER -> {
+                if (granted) drone.send(StickCommand(0.0, 0.0, 0.0, 0.0))
+                if (granted && d.appInControl == true) { confirmed = true; phase(AutoPhase.FLYING, now, PilotPhase.CLIMB.label) }
+                else if (now - since > 5000) stop("O drone não confirmou a entrega do comando${reason(d)}. Confira se a chave do controle está em N")
+            }
+            AutoPhase.FLYING -> fly(j, d, here, now, dt)
+            else -> Unit
+        }
+    }
+
+    private fun fly(j: AutoJob, d: DroneState, here: GeoPoint?, now: Long, dt: Double) {
+        if (d.appInControl != true) return stop("O comando voltou para o controle${reason(d)}")
+        if (d.flying == false) return stop("O drone pousou")
+        val height = d.heightM; val heading = d.headingDeg; val vn = d.vNorth; val ve = d.vEast
+        if (here == null || height == null || heading == null || vn == null || ve == null) return stop("Faltam dados de voo do drone")
+
+        val s = pilot!!.step(PilotInput(here, height, heading, vn, ve, dt))
+        val c: PilotCommand = s.command
+        // Só conta como travada se a posição não muda enquanto o drone deveria estar andando.
+        if (here != place || hypot(c.vNorth, c.vEast) <= 1) { place = here; placeAt = now }
+        if (now - placeAt > 2500) return stop("A posição do drone parou de atualizar")
+        if (s.phase == PilotPhase.FAULT) return stop(s.fault ?: "O voo foi interrompido")
+        val (forward, right) = MissionPilot.toBody(c, heading)
+        drone.send(StickCommand(forward, right, c.vUp, c.yawRateDeg))
+        if (s.photo) {
+            val g = d.gimbalPitch
+            if (g != null && abs(g - j.gimbalPitch) > 6) { pilot!!.undoShots(1); return stop("A câmera não está na inclinação da missão") }
+            shoot(token, true)
+            if (!status.phase.active) return
+        }
+        if (s.phase == PilotPhase.DONE) {
+            // Espera parado a última foto terminar antes de sair do lugar.
+            if (doneAt == 0L) doneAt = now
+            if (now - doneAt < 1500) return
+            doneAt = 0
+            flown += strips(pilot!!, j)
+            pilot = null
+            block++
+            return if (block > j.blocks.lastIndex) stop("Missão concluída. Voltando para casa", home = true, done = true)
+            else { newPilot(); stop("Bloco $block de ${j.blocks.size} concluído. O próximo fica fora da ligação segura da área: confira o caminho e toque em Continuar") }
+        }
+        status = status.copy(step = s.phase.label)
+    }
+
+    /** Tenta de novo uma vez; três fotos seguidas perdidas param a missão, para não voar à toa. */
+    private fun shoot(t: Int, retry: Boolean) {
+        drone.shoot { e ->
+            synchronized(this) {
+                if (t != token) return@synchronized
+                when {
+                    e == null -> { badShots = 0; status = status.copy(photos = status.photos + 1, revision = status.revision + 1) }
+                    retry -> shoot(t, false)
+                    else -> {
+                        badShots++
+                        status = status.copy(photoFailures = status.photoFailures + 1)
+                        if (badShots >= 3) { pilot?.undoShots(badShots); stop("A câmera recusou $badShots fotos seguidas: $e") }
+                    }
+                }
+            }
+        }
+    }
+
+    /** Insiste em devolver o comando até o drone confirmar. Sem comandos novos, ele fica parado no ar. */
+    private fun afterStop(d: DroneState, now: Long) {
+        if (status.returning && d.flying == false) status = status.copy(returning = false)
+        if (!granted && releaseTries == 0) return
+        if (d.appInControl == false || !d.aircraftConnected) { granted = false; releaseTries = 0; if (d.aircraftConnected) goHome(); return }
+        if (now - releaseAt < 1000) return
+        if (releaseTries < 5) release()
+        else if (goHomeAfter) { granted = false; releaseTries = 0; goHome() }
+        else { granted = false; releaseTries = 0; status = status.copy(message = "${status.message}\nO drone não confirmou a devolução. Aperte o botão de pausa do controle ou mude a chave de modo.") }
+    }
+
+    private fun reason(d: DroneState) = when (d.controlReason) {
+        "RC_NOT_P_MODE", "RC_SWITCH" -> ": a chave de modo do controle mudou"
+        "RC_PAUSE_STOP" -> ": botão de pausa"
+        "RC_ONE_KEY_GO_HOME" -> ": retorno acionado"
+        "BATTERY_LOW_GO_HOME" -> ": o drone está voltando por bateria baixa"
+        "BATTERY_SUPER_LOW_LANDING" -> ": o drone está pousando por bateria crítica"
+        "RC_LOST" -> ": controle sem sinal"
+        "NEAR_BOUNDARY" -> ": o drone está perto de uma zona restrita ou do limite de distância"
+        else -> ""
+    }
+
+    private fun point(lat: Double?, lon: Double?) = if (lat != null && lon != null) GeoPoint(lat, lon) else null
+    private fun distance(a: GeoPoint, b: GeoPoint) = runCatching { Measure.distanceM(a, b) }.getOrDefault(Double.MAX_VALUE)
+
+    companion object { private const val STICK = 0.15 }
+}

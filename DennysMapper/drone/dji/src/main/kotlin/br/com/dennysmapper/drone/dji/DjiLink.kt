@@ -7,6 +7,7 @@ import br.com.dennysmapper.drone.CommandResult
 import br.com.dennysmapper.drone.DroneLink
 import br.com.dennysmapper.drone.DroneState
 import br.com.dennysmapper.drone.SdkPhase
+import br.com.dennysmapper.drone.StickCommand
 import dji.open.pilot.client.manager.ServerState
 import dji.sdk.keyvalue.key.AirLinkKey
 import dji.sdk.keyvalue.key.BatteryKey
@@ -22,6 +23,14 @@ import dji.sdk.keyvalue.value.camera.CameraMode
 import dji.sdk.keyvalue.value.camera.PhotoIntervalShootSettings
 import dji.sdk.keyvalue.value.common.ComponentIndexType
 import dji.sdk.keyvalue.value.common.EmptyMsg
+import dji.sdk.keyvalue.value.common.LocationCoordinate2D
+import dji.sdk.keyvalue.value.flightcontroller.FlightControlAuthority
+import dji.sdk.keyvalue.value.flightcontroller.FlightControlAuthorityChangeReason
+import dji.sdk.keyvalue.value.flightcontroller.FlightCoordinateSystem
+import dji.sdk.keyvalue.value.flightcontroller.RollPitchControlMode
+import dji.sdk.keyvalue.value.flightcontroller.VerticalControlMode
+import dji.sdk.keyvalue.value.flightcontroller.VirtualStickFlightControlParam
+import dji.sdk.keyvalue.value.flightcontroller.YawControlMode
 import dji.sdk.keyvalue.value.gimbal.GimbalAngleRotation
 import dji.sdk.keyvalue.value.gimbal.GimbalAngleRotationMode
 import dji.v5.common.callback.CommonCallbacks
@@ -31,6 +40,11 @@ import dji.v5.common.register.InitSettings
 import dji.v5.common.register.SDKLinKMode
 import dji.v5.manager.KeyManager
 import dji.v5.manager.SDKManager
+import dji.v5.manager.aircraft.simulator.InitializationSettings
+import dji.v5.manager.aircraft.simulator.SimulatorManager
+import dji.v5.manager.aircraft.virtualstick.VirtualStickManager
+import dji.v5.manager.aircraft.virtualstick.VirtualStickState
+import dji.v5.manager.aircraft.virtualstick.VirtualStickStateListener
 import dji.v5.manager.datacenter.MediaDataCenter
 import dji.v5.manager.interfaces.ICameraStreamManager
 import dji.v5.manager.interfaces.SDKManagerCallback
@@ -38,10 +52,11 @@ import dji.v5.network.DJINetworkManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlin.math.abs
 import kotlin.math.hypot
 
-/** Integração com o DJI Mobile SDK V5. Só usa interfaces documentadas; não envia comandos de Virtual Stick. */
-/** Só pode ser usado depois de [DjiBootstrap.install]. */
+/** Integração com o DJI Mobile SDK V5, só por interfaces documentadas. Não decide nada sobre o voo: apenas repassa.
+ * Só pode ser usado depois de [DjiBootstrap.install]. */
 object DjiLink : DroneLink {
     private val _state = MutableStateFlow(DroneState())
     override val state = _state.asStateFlow()
@@ -102,6 +117,8 @@ object DjiLink : DroneLink {
         KeyManager.getInstance().listen(key, this, true) { _, value -> _state.update { s -> s.change(value) } }
     }
 
+    private val sticks = DoubleArray(4)
+
     private fun now() = SystemClock.elapsedRealtime()
 
     @Synchronized
@@ -119,8 +136,9 @@ object DjiLink : DroneLink {
         }
         on(FlightControllerKey.KeyAircraftVelocity) { v ->
             // Referencial NED: z positivo é descida.
-            copy(horizontalSpeed = v?.let { hypot(it.x, it.y) }, verticalSpeed = v?.let { -it.z }, updatedAtMs = if (v != null) now() else updatedAtMs)
+            copy(vNorth = v?.x, vEast = v?.y, horizontalSpeed = v?.let { hypot(it.x, it.y) }, verticalSpeed = v?.let { -it.z }, updatedAtMs = if (v != null) now() else updatedAtMs)
         }
+        on(FlightControllerKey.KeyAircraftAttitude) { a -> copy(pitchDeg = a?.pitch, rollDeg = a?.roll, updatedAtMs = if (a != null) now() else updatedAtMs) }
         on(FlightControllerKey.KeyCompassHeading) { copy(headingDeg = it?.let { h -> (h + 360) % 360 }) }
         on(FlightControllerKey.KeyGPSSatelliteCount) { copy(satellites = it) }
         on(FlightControllerKey.KeyIsHomeLocationSet) { copy(homeSet = it) }
@@ -131,6 +149,16 @@ object DjiLink : DroneLink {
         on(FlightControllerKey.KeyIsFlying) { copy(flying = it) }
         on(FlightControllerKey.KeyFlightModeString) { copy(flightMode = it) }
         on(FlightControllerKey.KeyFlightTimeInSeconds) { copy(flightTimeS = it) }
+        on(FlightControllerKey.KeyGoHomeHeight) { copy(returnHeightM = it) }
+        on(FlightControllerKey.KeyFailsafeAction) { copy(lostSignalAction = it?.name) }
+        on(RemoteControllerKey.KeyBatteryInfo) { copy(controllerBattery = it?.batteryPercent?.takeIf { p -> p in 0..100 }) }
+        on(RemoteControllerKey.KeyPauseButtonDown) { copy(pausePressed = it == true) }
+        listOf(RemoteControllerKey.KeyStickLeftHorizontal, RemoteControllerKey.KeyStickLeftVertical, RemoteControllerKey.KeyStickRightHorizontal, RemoteControllerKey.KeyStickRightVertical)
+            .forEachIndexed { i, k -> on(k) { v -> sticks[i] = abs(v ?: 0) / 660.0; copy(stick = sticks.max()) } }
+        VirtualStickManager.getInstance().run {
+            removeVirtualStickStateListener(control)
+            setVirtualStickStateListener(control)
+        }
         on(AirLinkKey.KeySignalQuality) { copy(signalPercent = it) }
         on(BatteryKey.KeyChargeRemainingInPercent, main) { copy(batteryPercent = it) }
         on(GimbalKey.KeyGimbalAttitude, main) { copy(gimbalPitch = it?.pitch) }
@@ -206,6 +234,60 @@ object DjiLink : DroneLink {
 
     override fun startReturnHome(done: CommandResult) = ready(done) { act(FlightControllerKey.KeyStartGoHome, null, done) }
     override fun stopReturnHome(done: CommandResult) = ready(done) { act(FlightControllerKey.KeyStopGoHome, null, done) }
+
+    // ---------- Voo automático (Virtual Stick) ----------
+
+    private val control = object : VirtualStickStateListener {
+        override fun onVirtualStickStateUpdate(stickState: VirtualStickState) {
+            val mine = stickState.isVirtualStickEnable && stickState.currentFlightControlAuthorityOwner == FlightControlAuthority.MSDK
+            _state.update { it.copy(appInControl = mine) }
+        }
+
+        override fun onChangeReasonUpdate(reason: FlightControlAuthorityChangeReason) = _state.update { it.copy(controlReason = reason.name) }
+    }
+
+    override fun takeOff(done: CommandResult) = ready(done) { act(FlightControllerKey.KeyStartTakeoff, null, done) }
+
+    override fun takeControl(done: CommandResult) = ready(done) {
+        VirtualStickManager.getInstance().enableVirtualStick(simple(done) {
+            VirtualStickManager.getInstance().setVirtualStickAdvancedModeEnabled(true)
+            done(null)
+        })
+    }
+
+    override fun releaseControl(done: CommandResult) = ready(done) {
+        VirtualStickManager.getInstance().setVirtualStickAdvancedModeEnabled(false)
+        VirtualStickManager.getInstance().disableVirtualStick(simple(done))
+    }
+
+    /** No modo de velocidade a DJI recebe a frente em roll e a direita em pitch, ao contrário do que os nomes sugerem. */
+    override fun send(command: StickCommand) {
+        val param = VirtualStickFlightControlParam().apply {
+            rollPitchCoordinateSystem = FlightCoordinateSystem.BODY
+            rollPitchControlMode = RollPitchControlMode.VELOCITY
+            verticalControlMode = VerticalControlMode.VELOCITY
+            yawControlMode = YawControlMode.ANGULAR_VELOCITY
+            roll = command.forward
+            pitch = command.right
+            verticalThrottle = command.up
+            yaw = command.yawRateDeg
+        }
+        VirtualStickManager.getInstance().sendVirtualStickAdvancedParam(param)
+    }
+
+    override fun preparePhotos(done: CommandResult) = ready(done) { mode(CameraMode.PHOTO_NORMAL, done) { done(null) } }
+    override fun shoot(done: CommandResult) = ready(done) { act(CameraKey.KeyStartShootPhoto, main, done) }
+
+    override fun startSimulator(lat: Double, lon: Double, done: CommandResult) = ready(done) {
+        if (_state.value.flying != false) return@ready done("Só é possível com o drone no chão e os motores desligados")
+        _state.update { it.copy(simulatorUsed = true) }
+        val at = InitializationSettings.createInstance(LocationCoordinate2D(lat, lon), 15)
+        SimulatorManager.getInstance().enableSimulator(at, simple(done) { _state.update { it.copy(simulator = true) }; done(null) })
+    }
+
+    override fun stopSimulator(done: CommandResult) = ready(done) {
+        SimulatorManager.getInstance().disableSimulator(simple(done) { _state.update { it.copy(simulator = false) }; done(null) })
+    }
 
     // ---------- Vídeo ----------
 

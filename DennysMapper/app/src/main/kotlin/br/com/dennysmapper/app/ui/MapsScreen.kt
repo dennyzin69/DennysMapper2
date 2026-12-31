@@ -5,6 +5,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -28,9 +29,10 @@ private enum class Sheet { NONE, AREA, OFFLINE, EXPORT }
 @Composable
 fun MapsScreen(vm: AppViewModel, s: UiState, toMissions: () -> Unit) {
     val handle = remember { MapHandle() }
-    var base by rememberSaveable { mutableStateOf(BaseMap.SATELLITE) }
+    var base by rememberSaveable { mutableStateOf(BaseMap.best(s.customTiles)) }
     var sheet by rememberSaveable { mutableStateOf(Sheet.NONE) }
     var picked by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var fresh by rememberSaveable { mutableStateOf(false) }
     val editor = s.editor
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importFile(it) } }
 
@@ -76,7 +78,7 @@ fun MapsScreen(vm: AppViewModel, s: UiState, toMissions: () -> Unit) {
     }
 
     PanelLayout(main = {
-        MapCanvas(handle, base, s.customTiles, s.areas, s.selectedId, null, Modifier.fillMaxSize(), editor = editor, editingId = s.editingId, picked = picked, draw = actions,
+        MapCanvas(handle, base, s.customTiles, s.areas, s.selectedId, null, Modifier.fillMaxSize(), editor = editor, editingId = s.editingId, picked = picked, draw = actions, phone = s.phone,
             onTap = { p -> vm.select(s.areas.lastOrNull { contains(it.polygon.outer, p) }?.id) })
     }) {
         if (editor != null) {
@@ -90,7 +92,11 @@ fun MapsScreen(vm: AppViewModel, s: UiState, toMissions: () -> Unit) {
             picked?.let { (r, i) -> GlassButton("Excluir vértice", Modifier.fillMaxWidth(), color = Danger) { vm.edit { delete(r, i) }; picked = null } }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 GlassButton("Cancelar", Modifier.weight(1f)) { picked = null; vm.cancelDrawing() }
-                GlassButton("Salvar área", Modifier.weight(1f), active = true) { picked = null; vm.finishDrawing() }
+                GlassButton("Salvar área", Modifier.weight(1f), active = true) {
+                    picked = null
+                    val new = s.editingId == null
+                    if (vm.finishDrawing() && new) { fresh = true; sheet = Sheet.AREA }
+                }
             }
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -101,10 +107,10 @@ fun MapsScreen(vm: AppViewModel, s: UiState, toMissions: () -> Unit) {
                 Glass(Modifier.fillMaxWidth()) {
                     Title(a.name)
                     Text("${num(Measure.hectares(a.polygon), 2)} ha · perímetro ${num(Measure.perimeterM(a.polygon), 0)} m", color = Soft, modifier = Modifier.padding(bottom = 10.dp))
-                    GlassButton("Gerar missão", Modifier.fillMaxWidth().padding(bottom = 8.dp), active = true) { toMissions() }
+                    GlassButton("Abrir plano de voo", Modifier.fillMaxWidth().padding(bottom = 8.dp), active = true) { toMissions() }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         GlassButton("Editar", Modifier.weight(1f)) { vm.editSelected() }
-                        GlassButton("Dados", Modifier.weight(1f)) { sheet = Sheet.AREA }
+                        GlassButton("Dados", Modifier.weight(1f)) { fresh = false; sheet = Sheet.AREA }
                     }
                     GlassButton("Exportar", Modifier.fillMaxWidth().padding(top = 8.dp)) { sheet = Sheet.EXPORT }
                 }
@@ -112,11 +118,12 @@ fun MapsScreen(vm: AppViewModel, s: UiState, toMissions: () -> Unit) {
         }
         Title("Camada do mapa")
         LayerPicker(base, s.customTiles) { base = it }
+        GlassButton("Onde estou", Modifier.fillMaxWidth(), enabled = s.phone != null) { s.phone?.let { handle.fit(listOf(it.point)) } }
         if (editor == null) GlassButton("Baixar para usar offline", Modifier.fillMaxWidth()) { sheet = Sheet.OFFLINE }
     }
 
     when (sheet) {
-        Sheet.AREA -> s.area?.let { AreaSheet(vm, it) { sheet = Sheet.NONE } }
+        Sheet.AREA -> s.area?.let { AreaSheet(vm, s, it, fresh, { if (fresh) { fresh = false; toMissions() } }) { sheet = Sheet.NONE } }
         Sheet.EXPORT -> s.area?.let { ExportSheet(vm, it, false) { sheet = Sheet.NONE } }
         Sheet.OFFLINE -> OfflineSheet(vm, base, handle) { sheet = Sheet.NONE }
         Sheet.NONE -> Unit
@@ -161,14 +168,17 @@ fun Panel(onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) =
     }
 
 @Composable
-private fun AreaSheet(vm: AppViewModel, area: Area, close: () -> Unit) = Panel(close) {
+fun AreaSheet(vm: AppViewModel, s: UiState, area: Area, fresh: Boolean, saved: () -> Unit, close: () -> Unit) = Panel(close) {
     var name by remember(area.id) { mutableStateOf(area.name) }
     var client by remember(area.id) { mutableStateOf(area.client) }
     var farm by remember(area.id) { mutableStateOf(area.farm) }
     var confirm by remember { mutableStateOf(false) }
-    OutlinedTextField(name, { name = it }, label = { Text("Nome ou talhão") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    Title(if (fresh) "Novo talhão" else "Dados do talhão")
+    OutlinedTextField(name, { name = it }, label = { Text("Talhão") }, singleLine = true, modifier = Modifier.fillMaxWidth())
     OutlinedTextField(client, { client = it }, label = { Text("Cliente") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    Suggestions(s.areas.map { it.client }, client) { client = it }
     OutlinedTextField(farm, { farm = it }, label = { Text("Fazenda") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    Suggestions(s.areas.filter { client.isBlank() || it.client == client.trim() }.map { it.farm }, farm) { farm = it }
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         AREA_COLORS.forEach { c ->
             val on = c == area.color
@@ -177,9 +187,9 @@ private fun AreaSheet(vm: AppViewModel, area: Area, close: () -> Unit) = Panel(c
         }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        GlassButton("Salvar dados", active = true) { vm.updateArea(area.copy(name = name.ifBlank { area.name }, client = client.trim(), farm = farm.trim())); close() }
-        GlassButton("Duplicar") { vm.duplicateArea(); close() }
-        GlassButton(if (confirm) "Confirmar exclusão" else "Excluir", color = Danger) { if (confirm) { vm.deleteArea(); close() } else confirm = true }
+        GlassButton(if (fresh) "Salvar e abrir o plano" else "Salvar dados", active = true) { vm.updateArea(area.copy(name = name.ifBlank { area.name }, client = client.trim(), farm = farm.trim())); close(); saved() }
+        if (!fresh) GlassButton("Duplicar") { vm.duplicateArea(); close() }
+        if (!fresh) GlassButton(if (confirm) "Confirmar exclusão" else "Excluir", color = Danger) { if (confirm) { vm.deleteArea(); close() } else confirm = true }
     }
     val p = area.polygon
     val (sw, ne) = Measure.boundingBox(p.outer)
@@ -188,6 +198,13 @@ private fun AreaSheet(vm: AppViewModel, area: Area, close: () -> Unit) = Panel(c
     Text("Vértices", color = Ink)
     p.outer.take(100).forEachIndexed { i, v -> Text("${i + 1}.  ${coord(v)}", color = Soft, style = MaterialTheme.typography.bodySmall) }
     if (p.outer.size > 100) Text("Mais ${p.outer.size - 100} vértices no arquivo exportado", color = Soft)
+}
+
+/** Nomes já usados, para não digitar de novo nem criar o mesmo cliente com duas grafias. */
+@Composable
+private fun Suggestions(names: List<String>, current: String, pick: (String) -> Unit) {
+    val list = names.filter { it.isNotBlank() && it != current }.distinct().sorted().take(12)
+    if (list.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { list.forEach { n -> GlassButton(n) { pick(n) } } }
 }
 
 @Composable

@@ -1,0 +1,163 @@
+package br.com.dennysmapper.app
+
+import br.com.dennysmapper.drone.*
+import br.com.dennysmapper.geo.*
+import br.com.dennysmapper.planner.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.Assert.*
+import org.junit.Test
+import kotlin.math.*
+
+class AutoFlightTest {
+    private val f = LocalFrame(GeoPoint(-15.8, -47.9))
+    private val area = GeoPolygon(listOf(0 to 0, 180 to 0, 180 to 120, 0 to 120).map { f.toGeo(Vec2(it.first.toDouble(), it.second.toDouble())) })
+    private val form = Form(height = "50", speed = "6", azimuth = "30")
+    private val limits = SafetyLimits()
+
+    /** Aeronave de mentira que obedece como a real: só com o comando concedido e só enquanto ele durar. */
+    private inner class Fake : DroneLink {
+        override val state = MutableStateFlow(DroneState(sdk = SdkPhase.REGISTERED, controllerConnected = true, aircraftConnected = true, cameraConnected = true, batteryPercent = 95, satellites = 16,
+            headingDeg = 0.0, vNorth = 0.0, vEast = 0.0, verticalSpeed = 0.0, flying = false, homeSet = true, gimbalPitch = -90.0, appInControl = false))
+        var p = Vec2(-25.0, -25.0); var h = 0.0; var vx = 0.0; var vy = 0.0; var vz = 0.0; var hd = 0.0
+        var now = 1000L
+        var command: StickCommand? = null
+        var control = false; var taking = false; var going = false
+        var drain = 0.0; var battery = 95.0
+        var photos = 0; var refusePhotos = false; var refuseControl: String? = null; var refuseRelease = 0
+        var sentWithoutControl = 0; var frozen = false; var goHomeCalls = 0
+        init { val g = f.toGeo(p); state.value = state.value.copy(homeLat = g.lat, homeLon = g.lon); publish() }
+
+        fun publish() { val g = f.toGeo(p); if (!frozen) state.value = state.value.copy(lat = g.lat, lon = g.lon); state.value = state.value.copy(heightM = h, headingDeg = hd, vNorth = vy, vEast = vx, verticalSpeed = vz, batteryPercent = battery.toInt(), appInControl = control, updatedAtMs = now) }
+        fun advance() {
+            now += 100
+            val s = state.value
+            if (s.flying == true) battery -= drain
+            var wx = 0.0; var wy = 0.0; var wz = 0.0
+            val c = command
+            if (control && c != null) { val a = hd * PI / 180; wx = c.forward * sin(a) + c.right * cos(a); wy = c.forward * cos(a) - c.right * sin(a); wz = c.up; hd = (hd + c.yawRateDeg * 0.1 + 360) % 360 }
+            if (taking) { wz = 1.0; if (h > 1.2) { taking = false } }
+            if (going) { val d = Vec2(-25.0, -25.0) - p; val m = hypot(d.x, d.y); if (m > 1) { wx = d.x / m * 8; wy = d.y / m * 8 } else { wz = -2.0; if (h <= 0.1) { going = false; state.value = state.value.copy(flying = false) } } }
+            vx += (wx - vx) * 0.25; vy += (wy - vy) * 0.25; vz += (wz - vz) * 0.25
+            p += Vec2(vx, vy) * 0.1; h = max(0.0, h + vz * 0.1)
+            publish()
+        }
+        override fun reconnect() = Unit
+        override fun takePhoto(done: CommandResult) = done(null)
+        override fun startInterval(seconds: Double, done: CommandResult) = done(null)
+        override fun stopInterval(done: CommandResult) = done(null)
+        override fun setRecording(on: Boolean, done: CommandResult) = done(null)
+        override fun setGimbalPitch(degrees: Double, done: CommandResult) = done(null)
+        override fun startReturnHome(done: CommandResult) { goHomeCalls++; going = true; done(null) }
+        override fun stopReturnHome(done: CommandResult) { going = false; done(null) }
+        override fun takeOff(done: CommandResult) { taking = true; state.value = state.value.copy(flying = true); done(null) }
+        override fun takeControl(done: CommandResult) { if (refuseControl != null) done(refuseControl) else { control = true; done(null) } }
+        override fun releaseControl(done: CommandResult) { if (refuseRelease > 0) { refuseRelease--; done("ocupado") } else { control = false; command = null; done(null) } }
+        override fun send(command: StickCommand) { if (!control) sentWithoutControl++; this.command = command }
+        override fun preparePhotos(done: CommandResult) = done(null)
+        override fun shoot(done: CommandResult) { if (refusePhotos) done("cartão cheio") else { photos++; done(null) } }
+        override fun startSimulator(lat: Double, lon: Double, done: CommandResult) = done(null)
+        override fun stopSimulator(done: CommandResult) = done(null)
+        override fun attachVideo(surface: Any, width: Int, height: Int) = Unit
+        override fun detachVideo(surface: Any) = Unit
+    }
+
+    private fun job(p: SurveyPlan) = AutoJob(p.blocks, 50.0, p.azimuthDeg, 6.0, p.geometry.photoSpacingM, p.lineSpacingM, -90.0)
+    private val plan = SurveyPlanner.plan(area, form.toParams())
+
+    private fun run(a: AutoFlight, d: Fake, maxS: Int = 2000, until: () -> Boolean = { !a.status.phase.active }): Boolean {
+        repeat(maxS * 10) { a.tick(d.now, limits); if (until()) return true; d.advance() }
+        return false
+    }
+    private fun settle(a: AutoFlight, d: Fake, s: Int) = repeat(s * 10) { a.tick(d.now, limits); d.advance() }
+
+    @Test fun missaoInteiraDaDecolagemAoPouso() {
+        val d = Fake(); val a = AutoFlight(d)
+        assertNull(a.start(job(plan), d.now, limits))
+        assertTrue(run(a, d))
+        assertEquals(a.status.message, AutoPhase.DONE, a.status.phase)
+        assertEquals(plan.photoCount, d.photos); assertEquals(plan.photoCount, a.status.photos)
+        assertTrue(a.progress().second.isEmpty())
+        settle(a, d, 120)
+        assertFalse(d.control); assertEquals(1, d.goHomeCalls); assertEquals(false, d.state.value.flying); assertEquals(0, d.sentWithoutControl)
+    }
+
+    /** Bateria acaba, volta, troca, continua. Repete até terminar, gravando e lendo o arquivo a cada parada. */
+    @Test fun trocaDeBateriaEContinua() {
+        var session = Session(Area("A", area), form, plan.azimuthDeg, plan.lineSpacingM, emptyList(), plan.paths())
+        var flights = 0; var photos = 0
+        while (session.remaining.isNotEmpty() && flights < 12) {
+            val d = Fake().apply { drain = 0.055 }; val a = AutoFlight(d)
+            assertNull(a.start(job(session.plan()), d.now, limits))
+            assertTrue(run(a, d))
+            if (a.status.phase != AutoPhase.DONE) assertTrue(a.status.message, a.status.message!!.contains("voltando para casa"))
+            assertEquals(1, d.goHomeCalls); assertFalse(d.control)
+            val (done, rest) = a.progress()
+            session = session.copy(done = session.done + done, remaining = rest)
+            session = Codec.decodeSessions(Codec.encodeSessions(listOf(session))).single()
+            flights++; photos += d.photos
+        }
+        assertTrue("voos: $flights", flights in 2..11)
+        assertTrue(session.remaining.isEmpty())
+        assertTrue("$photos de ${plan.photoCount}", photos >= plan.photoCount && photos <= plan.photoCount + 2 * flights)
+    }
+
+    @Test fun mudaADirecaoNoMeio() {
+        val d = Fake(); val a = AutoFlight(d)
+        a.start(job(plan), d.now, limits)
+        assertTrue(run(a, d) { a.status.photos >= plan.photoCount / 2 })
+        a.pause()
+        settle(a, d, 3)
+        assertFalse(d.control)
+        val (done, rest) = a.progress()
+        val s = Session(Area("A", area), form, plan.azimuthDeg, plan.lineSpacingM, done, rest)
+        val n = s.changed(s.area, form.copy(azimuth = "120"))
+        assertEquals(done, n.done); assertEquals(120.0, n.azimuthDeg, 1e-9)
+        assertTrue(n.plan().distanceM < plan.distanceM * 0.85)
+        // Só a velocidade: as linhas ficam exatamente iguais.
+        assertEquals(rest, s.changed(s.area, form.copy(speed = "4")).remaining)
+        assertNull(a.start(job(n.plan()), d.now, limits))
+        assertTrue(run(a, d)); assertEquals(AutoPhase.DONE, a.status.phase)
+    }
+
+    private fun interrupted(cause: (Fake, AutoFlight) -> Unit): Pair<Fake, AutoFlight> {
+        val d = Fake(); val a = AutoFlight(d)
+        assertNull(a.start(job(plan), d.now, limits))
+        assertTrue(run(a, d) { a.status.photos >= 4 })
+        cause(d, a)
+        assertTrue(run(a, d, 30)); assertEquals(AutoPhase.PAUSED, a.status.phase)
+        settle(a, d, 8)
+        assertEquals(0, d.sentWithoutControl)
+        return d to a
+    }
+
+    @Test fun mancheDevolveOComando() { val (d, a) = interrupted { x, _ -> x.state.value = x.state.value.copy(stick = 0.4) }; assertFalse(d.control); assertEquals(0, d.goHomeCalls); assertTrue(hypot(d.vx, d.vy) < 0.1); assertTrue(a.progress().second.isNotEmpty()) }
+    @Test fun botaoDePausa() { val (d, _) = interrupted { x, _ -> x.state.value = x.state.value.copy(pausePressed = true) }; assertFalse(d.control) }
+    @Test fun controleRetomaOComando() { val (_, a) = interrupted { x, _ -> x.control = false; x.state.value = x.state.value.copy(appInControl = false, controlReason = "RC_SWITCH") }; assertTrue(a.status.message!!, a.status.message!!.contains("chave de modo")) }
+    @Test fun semTelemetria() { interrupted { x, _ -> x.state.value = x.state.value.copy(updatedAtMs = 0) ; x.now += 5000 } }
+    @Test fun posicaoCongelada() { val (_, a) = interrupted { x, _ -> x.frozen = true }; assertTrue(a.status.message!!, a.status.message!!.contains("posição")) }
+    @Test fun desconexao() { interrupted { x, _ -> x.state.value = x.state.value.copy(aircraftConnected = false) } }
+    @Test fun cameraRecusa() { val (_, a) = interrupted { x, _ -> x.refusePhotos = true }; assertTrue(a.status.message!!.contains("cartão cheio")) }
+    @Test fun poucosSatelites() { interrupted { x, _ -> x.state.value = x.state.value.copy(satellites = 6) } }
+    @Test fun devolucaoTeimosa() { val (d, _) = interrupted { x, a -> x.refuseRelease = 3; a.pause() }; assertFalse(d.control) }
+
+    @Test fun naoComecaSemCondicoes() {
+        fun blocked(change: DroneState.() -> DroneState): String { val d = Fake(); d.state.value = d.state.value.change(); val a = AutoFlight(d); val e = a.start(job(plan), d.now, limits); assertEquals(AutoPhase.IDLE, a.status.phase); assertFalse(d.taking || d.control); return e!! }
+        blocked { copy(batteryPercent = 40) }; blocked { copy(satellites = null) }; blocked { copy(homeSet = false) }; blocked { copy(aircraftConnected = false) }
+        assertTrue(blocked { copy(aircraftModel = "DJI Mini 4 Pro") }.contains("Mini 4 Pro")); blocked { copy(cameraConnected = false) }; blocked { copy(stick = 1.0) }; blocked { copy(simulatorUsed = true) }; blocked { copy(vNorth = null) }
+        val far = SurveyPlanner.plan(GeoPolygon(area.outer.map { GeoPoint(it.lat + 0.02, it.lon) }), form.toParams())
+        val d = Fake(); assertTrue(AutoFlight(d).start(job(far), d.now, limits)!!.contains("limite"))
+    }
+
+    @Test fun modelosDeDrone() {
+        assertEquals(DroneModel.MINI_3, DroneModel.of("DJI Mini 3")); assertEquals(DroneModel.MINI_4_PRO, DroneModel.of("DJI Mini 4 Pro"))
+        assertEquals(null, DroneModel.of("DJI Mini 3 Pro")); assertEquals(null, DroneModel.of(null))
+        val m = Mission("1", "x", 5L, Area("A", area), form.copy(drone = DroneModel.MINI_4_PRO))
+        assertEquals(m, Codec.decodeMissions(Codec.encodeMissions(listOf(m))).single())
+    }
+
+    @Test fun droneRecusaOComando() {
+        val d = Fake().apply { refuseControl = "RC não está em N" }; val a = AutoFlight(d)
+        a.start(job(plan), d.now, limits); assertTrue(run(a, d))
+        assertTrue(a.status.message!!.contains("RC não está em N")); assertFalse(d.control)
+    }
+}

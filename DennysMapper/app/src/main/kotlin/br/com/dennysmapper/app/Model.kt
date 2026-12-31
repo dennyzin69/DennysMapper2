@@ -10,7 +10,11 @@ import br.com.dennysmapper.planner.Autonomy
 import br.com.dennysmapper.planner.AutonomyInput
 import br.com.dennysmapper.planner.CameraProfile
 import br.com.dennysmapper.planner.SurveyParams
+import br.com.dennysmapper.planner.Strip
 import br.com.dennysmapper.planner.SurveyPlan
+import br.com.dennysmapper.planner.SurveyPlanner
+import br.com.dennysmapper.planner.Waypoint
+import br.com.dennysmapper.planner.WaypointKind
 import java.io.File
 import java.util.UUID
 
@@ -25,6 +29,15 @@ data class Area(
     val color: String = AREA_COLORS[0],
     val id: String = UUID.randomUUID().toString(),
 )
+
+enum class DroneModel(val label: String, private val key: String, val jpeg: CameraProfile, val raw: CameraProfile) {
+    MINI_3("DJI Mini 3", "mini3", CameraProfile.MINI3_12MP, CameraProfile.MINI3_12MP_RAW),
+    MINI_4_PRO("DJI Mini 4 Pro", "mini4pro", CameraProfile.MINI4PRO_12MP, CameraProfile.MINI4PRO_12MP_RAW);
+
+    /** Compara com o nome que a SDK informa, como "DJI Mini 4 Pro". */
+    fun matches(sdkName: String) = sdkName.lowercase().replace("dji", "").filter { it.isLetterOrDigit() } == key
+    companion object { fun of(sdkName: String?) = entries.firstOrNull { sdkName != null && it.matches(sdkName) } }
+}
 
 /** Campos como texto, para aceitar vírgula decimal e valores ainda incompletos. */
 data class Form(
@@ -43,12 +56,13 @@ data class Form(
     val ferry: String = "200",
     val photoStop: String = "0",
     val batteries: String = "3",
+    val drone: DroneModel = DroneModel.MINI_3,
 ) {
     private fun num(s: String, label: String) =
         s.trim().replace(',', '.').toDoubleOrNull() ?: throw IllegalArgumentException("Preencha o campo $label")
 
     fun toParams() = SurveyParams(
-        camera = if (raw) CameraProfile.MINI3_12MP_RAW else CameraProfile.MINI3_12MP,
+        camera = if (raw) drone.raw else drone.jpeg,
         heightM = num(height, "Altura"),
         speedMs = num(speed, "Velocidade"),
         frontalOverlap = num(frontal, "Frontal") / 100,
@@ -57,6 +71,9 @@ data class Form(
         azimuthDeg = if (azimuth.isBlank()) null else num(azimuth, "Direção"),
         reverse = reverse,
     )
+
+    /** Só o que muda o desenho da rota. Velocidade e dados de bateria não mexem nas linhas. */
+    fun sameRoute(o: Form) = listOf(height, frontal, side, margin, azimuth, raw, reverse, drone) == listOf(o.height, o.frontal, o.side, o.margin, o.azimuth, o.raw, o.reverse, o.drone)
 
     fun gimbalPitch() = num(gimbal, "Gimbal").also { require(it in -90.0..-20.0) { "O gimbal deve ficar entre -90° e -20°" } }
 
@@ -67,6 +84,24 @@ data class Form(
 }
 
 data class Mission(val id: String, val name: String, val createdAt: Long, val area: Area, val form: Form)
+
+/** Missão começada: o que já foi fotografado e o que falta. Sobrevive ao fechamento do app e à troca de bateria. */
+data class Session(
+    val area: Area, val form: Form, val azimuthDeg: Double, val lineSpacingM: Double,
+    val done: List<Strip>, val remaining: List<List<Waypoint>>,
+) {
+    fun plan(): SurveyPlan = SurveyPlanner.summarize(area.polygon, form.toParams(), azimuthDeg, lineSpacingM, remaining)
+
+    /** Mudou a direção, a altura ou o contorno: refaz só o que falta. O resto continua valendo como está. */
+    fun changed(area: Area, form: Form): Session {
+        if (area.polygon == this.area.polygon && form.sameRoute(this.form)) return copy(area = area, form = form)
+        val near = remaining.firstOrNull()?.firstOrNull()?.point
+        val p = SurveyPlanner.plan(area.polygon, form.toParams().copy(startNear = near), done)
+        return Session(area, form, p.azimuthDeg, p.lineSpacingM, done, p.paths())
+    }
+}
+
+fun SurveyPlan.paths() = blocks.map { it.waypoints }
 
 /** Gravação em GeoJSON: os arquivos do app também abrem no QGIS. */
 object Codec {
@@ -82,22 +117,46 @@ object Codec {
     fun encodeAreas(areas: List<Area>) = Gis.write(GisFormat.GEOJSON, areas.map { it.toFeature() }, "areas").bytes
     fun decodeAreas(bytes: ByteArray) = Gis.read(GisFormat.GEOJSON, bytes.inputStream()).features.map { it.toArea() }
 
+    private fun Form.toMap() = mapOf("altura" to height, "velocidade" to speed, "frontal" to frontal,
+        "lateral" to side, "margem" to margin, "azimute" to azimuth, "raw" to raw, "inverter" to reverse,
+        "gimbal" to gimbal, "autonomia" to batteryMin, "reserva" to reserve, "deslocamento" to ferry, "parada_foto" to photoStop, "baterias" to batteries, "drone" to drone.name)
+
+    private fun Feature.toForm(): Form {
+        // Missões salvas por versões antigas não têm os campos novos.
+        val d = Form()
+        fun or(k: String, default: String) = properties[k]?.toString().orEmpty().ifEmpty { default }
+        fun s(k: String) = or(k, "")
+        return Form(s("altura"), s("velocidade"), s("frontal"), s("lateral"), s("margem"), s("azimute"), properties["raw"] == true, properties["inverter"] == true,
+            or("gimbal", d.gimbal), or("autonomia", d.batteryMin), or("reserva", d.reserve), or("deslocamento", d.ferry), or("parada_foto", d.photoStop), or("baterias", d.batteries), DroneModel.entries.firstOrNull { it.name == s("drone") } ?: d.drone)
+    }
+
     fun encodeMissions(list: List<Mission>) = Gis.write(GisFormat.GEOJSON, list.map { m ->
-        m.area.toFeature(with(m.form) {
-            mapOf("missao_id" to m.id, "missao" to m.name, "criada" to m.createdAt, "altura" to height, "velocidade" to speed, "frontal" to frontal,
-                "lateral" to side, "margem" to margin, "azimute" to azimuth, "raw" to raw, "inverter" to reverse,
-                "gimbal" to gimbal, "autonomia" to batteryMin, "reserva" to reserve, "deslocamento" to ferry, "parada_foto" to photoStop, "baterias" to batteries)
-        })
+        m.area.toFeature(mapOf("missao_id" to m.id, "missao" to m.name, "criada" to m.createdAt) + m.form.toMap())
     }, "missoes").bytes
 
     fun decodeMissions(bytes: ByteArray) = Gis.read(GisFormat.GEOJSON, bytes.inputStream()).features.map { f ->
         fun s(k: String) = f.properties[k]?.toString().orEmpty()
-        // Missões salvas por versões antigas não têm os campos novos.
-        val d = Form()
-        fun or(k: String, default: String) = s(k).ifEmpty { default }
-        Mission(s("missao_id"), s("missao"), (f.properties["criada"] as? Long) ?: 0L, f.toArea(),
-            Form(s("altura"), s("velocidade"), s("frontal"), s("lateral"), s("margem"), s("azimute"), f.properties["raw"] == true, f.properties["inverter"] == true,
-                or("gimbal", d.gimbal), or("autonomia", d.batteryMin), or("reserva", d.reserve), or("deslocamento", d.ferry), or("parada_foto", d.photoStop), or("baterias", d.batteries)))
+        Mission(s("missao_id"), s("missao"), (f.properties["criada"] as? Long) ?: 0L, f.toArea(), f.toForm())
+    }
+
+    /** Uma área com os parâmetros e, em linhas separadas, as faixas feitas e as rotas que faltam. */
+    fun encodeSessions(list: Collection<Session>) = Gis.write(GisFormat.GEOJSON, list.flatMap { x ->
+        val id = "sessao" to x.area.id
+        listOf(x.area.toFeature(mapOf(id, "voo_azimute" to x.azimuthDeg.toString(), "voo_faixa" to x.lineSpacingM.toString()) + x.form.toMap())) +
+            x.done.map { Feature(Geometry.Line(listOf(it.a, it.b)), "Feito", mapOf(id, "meia_faixa" to it.halfWidthM.toString())) } +
+            x.remaining.filter { it.size > 1 }.map { w -> Feature(Geometry.Line(w.map { it.point }), "Falta", mapOf(id, "tipos" to w.joinToString(",") { it.kind.name })) }
+    }, "andamento").bytes
+
+    fun decodeSessions(bytes: ByteArray): List<Session> {
+        val all = Gis.read(GisFormat.GEOJSON, bytes.inputStream()).features
+        fun Feature.s(k: String) = properties[k]?.toString().orEmpty()
+        return all.filter { it.geometry is Geometry.Polygon }.map { f ->
+            val lines = all.filter { it.geometry is Geometry.Line && it.s("sessao") == f.s("sessao") }
+            fun Feature.points() = (geometry as Geometry.Line).points
+            Session(f.toArea(), f.toForm(), f.s("voo_azimute").toDouble(), f.s("voo_faixa").toDouble(),
+                lines.filter { it.name == "Feito" }.map { l -> Strip(l.points()[0], l.points()[1], l.s("meia_faixa").toDouble()) },
+                lines.filter { it.name == "Falta" }.map { l -> l.points().zip(l.s("tipos").split(",")).map { (p, k) -> Waypoint(p, WaypointKind.valueOf(k)) } })
+        }
     }
 }
 

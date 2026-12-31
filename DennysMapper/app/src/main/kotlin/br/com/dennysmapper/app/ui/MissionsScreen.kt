@@ -13,29 +13,29 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import br.com.dennysmapper.app.*
+import br.com.dennysmapper.geo.Measure
 import br.com.dennysmapper.planner.SurveyPlan
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 @Composable
-fun MissionsScreen(vm: AppViewModel, s: UiState, go: (Tab) -> Unit) {
+fun MissionsScreen(vm: AppViewModel, s: UiState, go: (Screen) -> Unit) {
     val area = s.area
-    var base by rememberSaveable { mutableStateOf(BaseMap.SATELLITE) }
+    var base by rememberSaveable { mutableStateOf(BaseMap.best(s.customTiles)) }
     var exporting by remember { mutableStateOf(false) }
     val handle = remember { MapHandle() }
     LaunchedEffect(handle.map, area?.id, area?.polygon) { handle.fit(area?.polygon?.outer ?: s.areas.flatMap { it.polygon.outer }, 60) }
     PanelLayout(main = {
-        MapCanvas(handle, base, s.customTiles, if (area == null) s.areas else listOf(area), area?.id, s.plan, Modifier.fillMaxSize(), coverage = s.coverage)
+        MapCanvas(handle, base, s.customTiles, if (area == null) s.areas else listOf(area), area?.id, s.plan, Modifier.fillMaxSize(), coverage = s.coverage, phone = s.phone, done = s.done)
     }) {
-        if (s.areas.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            s.areas.take(100).forEach { a -> GlassButton(a.name, active = a.id == s.selectedId) { vm.select(a.id) } }
-        }
         if (area == null) Glass(Modifier.fillMaxWidth()) {
-            Title("Escolha uma área")
-            Text("Selecione uma área acima, ou desenhe e importe em Mapas.", color = Soft, modifier = Modifier.padding(vertical = 8.dp))
-            GlassButton("Abrir mapas") { go(Tab.MAPS) }
+            Title("Nenhum talhão aberto")
+            GlassButton("Ver planos de voo", Modifier.padding(top = 8.dp)) { go(Screen.PLANS) }
         } else {
+            Title(area.name)
+            Text(listOf(area.client, area.farm, "${num(Measure.hectares(area.polygon), 2)} ha").filter { it.isNotBlank() }.joinToString(" · "), color = Soft)
+            s.session?.let { Text("Missão começada: ${it.done.size} faixas prontas em azul. As mudanças valem só para o que falta.", color = Amber) }
             Glass(Modifier.fillMaxWidth()) {
                 val angle = s.plan?.azimuthDeg ?: s.form.azimuth.replace(',', '.').toDoubleOrNull() ?: 0.0
                 Text("Direção das linhas: ${num(angle % 180, 0)}°")
@@ -47,21 +47,18 @@ fun MissionsScreen(vm: AppViewModel, s: UiState, go: (Tab) -> Unit) {
                 GlassButton("Salvar missão", Modifier.weight(1f), enabled = s.plan != null, active = s.plan != null) { vm.saveMission() }
                 GlassButton("Exportar", Modifier.weight(1f), enabled = s.plan != null) { exporting = true }
             }
-            GlassButton("Ir para o voo", Modifier.fillMaxWidth(), enabled = s.plan != null) { go(Tab.FLY) }
+            GlassButton("Ir para o voo", Modifier.fillMaxWidth(), enabled = s.plan != null) { go(Screen.FLY) }
             s.plan?.let { Results(it) }
             CoveragePanel(vm, s)
             Fields(s.form, vm::edit)
             s.plan?.let { AutonomyPanel(s.form, it, vm::edit) }
-            Glass(Modifier.fillMaxWidth()) {
-                Title("Execução no DJI Mini 3")
-                Text("Navegação assistida: o app mostra o próximo ponto, o desvio e dispara as fotos, e você pilota. O Mini 3 não aceita missão Waypoint automática.", color = Soft, modifier = Modifier.padding(top = 6.dp))
-            }
         }
         Title("Camada do mapa")
         LayerPicker(base, s.customTiles) { base = it }
-        if (s.missions.isNotEmpty()) Glass(Modifier.fillMaxWidth()) {
+        val saved = s.missions.filter { it.area.id == area?.id }
+        if (saved.isNotEmpty()) Glass(Modifier.fillMaxWidth()) {
             Title("Missões salvas")
-            s.missions.forEach { m ->
+            saved.forEach { m ->
                 var menu by remember(m.id) { mutableStateOf(false) }
                 Column(Modifier.fillMaxWidth().clickable { menu = !menu }.padding(vertical = 10.dp)) {
                     Text(m.name)
@@ -138,6 +135,8 @@ private fun AutonomyPanel(f: Form, p: SurveyPlan, edit: (Form) -> Unit) = Glass(
 
 @Composable
 private fun Fields(f: Form, edit: (Form) -> Unit) = Glass(Modifier.fillMaxWidth()) {
+    Text("Drone", color = Soft, modifier = Modifier.padding(bottom = 6.dp))
+    ButtonGrid(DroneModel.entries, 2) { m, mod -> GlassButton(m.label, mod, active = m == f.drone) { edit(f.copy(drone = m)) } }
     FieldRow("Altura (m)", f.height, { edit(f.copy(height = it)) }, "Velocidade (m/s)", f.speed, { edit(f.copy(speed = it)) })
     FieldRow("Frontal (%)", f.frontal, { edit(f.copy(frontal = it)) }, "Lateral (%)", f.side, { edit(f.copy(side = it)) })
     FieldRow("Margem (m)", f.margin, { edit(f.copy(margin = it)) }, "Direção (°)", f.azimuth, { edit(f.copy(azimuth = it)) })

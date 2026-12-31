@@ -37,9 +37,29 @@ data class DroneState(
     /** Fotos detectadas desde que o drone conectou. */
     val photoCount: Int = 0,
     val updatedAtMs: Long = 0,
+    /** Bateria do controle remoto. */
+    val controllerBattery: Int? = null,
+    val pitchDeg: Double? = null,
+    val rollDeg: Double? = null,
+    val vNorth: Double? = null,
+    val vEast: Double? = null,
+    /** O aplicativo está com o comando do drone. */
+    val appInControl: Boolean? = null,
+    /** Por que o comando mudou de mãos na última vez. */
+    val controlReason: String? = null,
+    /** Maior deslocamento entre os manches do controle, de 0 a 1. */
+    val stick: Double = 0.0,
+    val pausePressed: Boolean = false,
+    val returnHeightM: Int? = null,
+    /** O que o drone faz ao perder o sinal do controle. */
+    val lostSignalAction: String? = null,
+    /** O simulador do próprio drone está ligado: nada voa de verdade. */
+    val simulator: Boolean = false,
+    /** O simulador já foi usado: o drone precisa ser reiniciado antes de um voo real. */
+    val simulatorUsed: Boolean = false,
 ) {
     /** Mantém só o que independe da aeronave, para não exibir telemetria velha após a desconexão. */
-    fun withoutAircraft() = DroneState(sdk = sdk, sdkMessage = sdkMessage, controllerConnected = controllerConnected, controllerModel = controllerModel)
+    fun withoutAircraft() = DroneState(sdk = sdk, sdkMessage = sdkMessage, controllerConnected = controllerConnected, controllerModel = controllerModel, controllerBattery = controllerBattery, simulatorUsed = simulatorUsed)
 
     fun telemetry(nowMs: Long) = Telemetry(
         connected = aircraftConnected, lat = lat, lon = lon, heightM = heightM, satellites = satellites,
@@ -50,7 +70,10 @@ data class DroneState(
 /** Resultado de um comando: null = aceito; texto = motivo da recusa. */
 typealias CommandResult = (error: String?) -> Unit
 
-/** Fronteira entre o app e o fabricante. Não há comando de voo automático aqui: a rota é pilotada manualmente. */
+/** Velocidades no referencial do drone, em m/s, e giro em graus por segundo (positivo = horário). */
+data class StickCommand(val forward: Double, val right: Double, val up: Double, val yawRateDeg: Double)
+
+/** Fronteira entre o app e o fabricante. */
 interface DroneLink {
     val state: StateFlow<DroneState>
     /** Tenta registrar a SDK de novo. */
@@ -63,6 +86,17 @@ interface DroneLink {
     fun setGimbalPitch(degrees: Double, done: CommandResult)
     fun startReturnHome(done: CommandResult)
     fun stopReturnHome(done: CommandResult)
+    fun takeOff(done: CommandResult)
+    /** Pede o comando do drone. O controle remoto pode retomá-lo a qualquer momento. */
+    fun takeControl(done: CommandResult)
+    fun releaseControl(done: CommandResult)
+    /** Só tem efeito com o comando; precisa ser repetido várias vezes por segundo. */
+    fun send(command: StickCommand)
+    /** Deixa a câmera pronta para fotos avulsas; depois [shoot] dispara sem trocar de modo. */
+    fun preparePhotos(done: CommandResult)
+    fun shoot(done: CommandResult)
+    fun startSimulator(lat: Double, lon: Double, done: CommandResult)
+    fun stopSimulator(done: CommandResult)
     /** [surface] é um android.view.Surface. */
     fun attachVideo(surface: Any, width: Int, height: Int)
     fun detachVideo(surface: Any)
@@ -79,6 +113,14 @@ class UnavailableDrone(private val reason: String) : DroneLink {
     override fun setGimbalPitch(degrees: Double, done: CommandResult) = done(reason)
     override fun startReturnHome(done: CommandResult) = done(reason)
     override fun stopReturnHome(done: CommandResult) = done(reason)
+    override fun takeOff(done: CommandResult) = done(reason)
+    override fun takeControl(done: CommandResult) = done(reason)
+    override fun releaseControl(done: CommandResult) = done(reason)
+    override fun send(command: StickCommand) = Unit
+    override fun preparePhotos(done: CommandResult) = done(reason)
+    override fun shoot(done: CommandResult) = done(reason)
+    override fun startSimulator(lat: Double, lon: Double, done: CommandResult) = done(reason)
+    override fun stopSimulator(done: CommandResult) = done(reason)
     override fun attachVideo(surface: Any, width: Int, height: Int) = Unit
     override fun detachVideo(surface: Any) = Unit
 }

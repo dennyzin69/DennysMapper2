@@ -22,14 +22,16 @@ enum class BaseMap(val label: String, val maxZoom: Int, val offline: Boolean) {
     STREETS("Ruas", 14, true),
     TERRAIN("Terreno", 14, true),
     /** Endereço informado pelo usuário, sob a licença que ele contratou; por isso não há download em massa. */
-    CUSTOM("Minha fonte", 20, false),
+    CUSTOM("Satélite HD", 19, false);
+
+    companion object { fun best(customTiles: String) = if (customTiles.isBlank()) SATELLITE else CUSTOM }
 }
 
 object MapStyles {
     const val STREETS_URL = "https://tiles.openfreemap.org/styles/liberty"
     /** Endereço simbólico: o conteúdo é gravado no banco do mapa antes do download. */
-    const val SATELLITE_URL = "https://dennysmapper.invalid/satelite-v2.json"
-    private const val TERRAIN_URL = "https://dennysmapper.invalid/terreno.json"
+    const val SATELLITE_URL = "https://dennysmapper.invalid/satelite-v3.json"
+    private const val TERRAIN_URL = "https://dennysmapper.invalid/terreno-v2.json"
     const val SATELLITE_TILES = "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg"
     const val TERRAIN_TILES = "https://tiles.maps.eox.at/wmts/1.0.0/terrain-light_3857/default/g/{z}/{y}/{x}.jpg"
     val satellite = raster(
@@ -45,11 +47,24 @@ object MapStyles {
         else -> STREETS_URL to null
     }
 
-    fun custom(url: String) = raster(url, BaseMap.CUSTOM.maxZoom, "Fonte do usuário")
+    fun custom(url: String) = raster(url, BaseMap.CUSTOM.maxZoom, when {
+        "arcgis.com" in url -> "Powered by Esri. Fontes: Esri, Vantor, Earthstar Geographics e comunidade GIS"
+        "maptiler.com" in url -> "© MapTiler © colaboradores do OpenStreetMap"
+        else -> "Fonte do usuário"
+    })
 
+    /** Aceita só a chave da Esri ou do MapTiler e monta o endereço do satélite do provedor. */
+    fun fromKey(typed: String): String = when {
+        // Sem blankTile=false, a Esri devolve um aviso cinza onde não há imagem; com ele, fica o zoom anterior.
+        Regex("AAP[A-Za-z0-9._-]{30,}").matches(typed) -> "https://ibasemaps-api.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}?blankTile=false&token=$typed"
+        Regex("[A-Za-z0-9_]{16,}").matches(typed) -> "https://api.maptiler.com/tiles/satellite-v2/{z}/{x}/{y}.jpg?key=$typed"
+        else -> typed
+    }
+
+    // Blocos de 256 pontos desenhados em 128: em telas densas a imagem fica nítida em vez de ampliada.
     private fun raster(url: String, maxZoom: Int, credit: String): String {
         val safe = url.replace("\\", "").replace("\"", "")
-        return """{"version":8,"sources":{"base":{"type":"raster","tiles":["$safe"],"tileSize":256,"maxzoom":$maxZoom,"attribution":"$credit"}},
+        return """{"version":8,"sources":{"base":{"type":"raster","tiles":["$safe"],"tileSize":128,"maxzoom":$maxZoom,"attribution":"$credit"}},
 "layers":[{"id":"fundo","type":"background","paint":{"background-color":"#0B1013"}},{"id":"base","type":"raster","source":"base"}]}"""
     }
 }

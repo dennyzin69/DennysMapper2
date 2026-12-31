@@ -25,6 +25,9 @@ data class SurveyParams(
 enum class WaypointKind { LINE_START, LINE_END, TRANSIT }
 data class Waypoint(val point: GeoPoint, val kind: WaypointKind)
 
+/** Faixa já fotografada, de [a] a [b], com [halfWidthM] para cada lado. */
+data class Strip(val a: GeoPoint, val b: GeoPoint, val halfWidthM: Double)
+
 /** Trecho contínuo e inteiramente contido na área. */
 data class FlightBlock(val waypoints: List<Waypoint>, val photos: List<GeoPoint>, val lineCount: Int, val distanceM: Double)
 
@@ -55,7 +58,11 @@ object SurveyPlanner {
 
     private class Seg(val line: Int, val a: Vec2, val b: Vec2)
 
-    fun plan(polygon: GeoPolygon, params: SurveyParams): SurveyPlan {
+    /**
+     * Gera a missão. Com [done], planeja só o que ainda não foi fotografado, avançando uma faixa
+     * sobre a parte pronta para as fotos novas emendarem com as antigas.
+     */
+    fun plan(polygon: GeoPolygon, params: SurveyParams, done: List<Strip> = emptyList()): SurveyPlan {
         require(params.speedMs.isFinite() && params.speedMs > 0) { "Velocidade deve ser positiva" }
         require(params.marginM.isFinite() && params.marginM >= 0) { "Margem não pode ser negativa" }
         require(params.usableBatteryMin > 0) { "Tempo por bateria deve ser positivo" }
@@ -82,36 +89,50 @@ object SurveyPlanner {
         val lines = max(1, ceil(width / geom.lineSpacingM - 1e-9).toInt())
         if (lines > MAX_LINES) throw PlanningException("A missão teria $lines linhas: aumente a altura ou divida a área")
         val spacing = width / lines
+        val strips = done.map { d ->
+            fun rot(g: GeoPoint) = frame.toLocal(g).let { Vec2(it.dot(ux), it.dot(uy)) }
+            strip(rot(d.a), rot(d.b), d.halfWidthM * 1.05)
+        }
         val segs = (0 until lines).map { i ->
             val y = yMin + (i + 0.5) * spacing
-            region.scan(y).map { Seg(i, Vec2(it.start, y), Vec2(it.endInclusive, y)) }
+            pending(region.scan(y), y, strips, geom.lineSpacingM).map { Seg(i, Vec2(it.start, y), Vec2(it.endInclusive, y)) }
         }
-        if (segs.all { it.isEmpty() }) throw PlanningException("Nenhuma linha cabe na área com a margem de $margin m")
+        if (segs.all { it.isEmpty() }) throw if (done.isNotEmpty()) PlanningException("Não falta nada para fotografar nesta área") else PlanningException("Nenhuma linha cabe na área com a margem de $margin m")
 
         val start = params.startNear?.let { frame.toLocal(it) }?.let { Vec2(it.dot(ux), it.dot(uy)) }
         var routes = order(region, chains(segs), start)
         if (params.reverse) routes = routes.reversed().map { r -> r.asReversed().map { it.flipped() } }
 
+        val paths = routes.map { legs ->
+            legs.flatMap { leg ->
+                if (leg.survey) listOf(Waypoint(geo(leg.points.first(), params.heightM), WaypointKind.LINE_START), Waypoint(geo(leg.points.last(), params.heightM), WaypointKind.LINE_END))
+                else leg.points.drop(1).dropLast(1).map { Waypoint(geo(it, params.heightM), WaypointKind.TRANSIT) }
+            }
+        }
+        return summarize(polygon, params, azimuth, spacing, paths)
+    }
+
+    /** Monta o resumo de uma rota já pronta, como a parte que falta de uma missão interrompida. */
+    fun summarize(polygon: GeoPolygon, params: SurveyParams, azimuthDeg: Double, lineSpacingM: Double, paths: List<List<Waypoint>>): SurveyPlan {
+        val geom = Photogrammetry.compute(params.camera, params.heightM, params.frontalOverlap, params.sideOverlap)
+        val frame = LocalFrame.around(polygon.outer)
         var time = 0.0
-        val blocks = routes.map { legs ->
-            val wps = ArrayList<Waypoint>()
+        val blocks = paths.filter { it.isNotEmpty() }.map { wps ->
             val photos = ArrayList<GeoPoint>()
             var dist = 0.0
-            for (leg in legs) {
-                for ((p, q) in leg.points.zipWithNext()) {
-                    val d = p.distanceTo(q)
-                    dist += d
-                    time += legTime(d, params.speedMs) + TURN_S
+            var n = 0
+            for ((p, q) in wps.zipWithNext()) {
+                val a = frame.toLocal(p.point); val b = frame.toLocal(q.point)
+                val d = a.distanceTo(b)
+                dist += d
+                time += legTime(d, params.speedMs) + TURN_S
+                if (p.kind == WaypointKind.LINE_START && q.kind == WaypointKind.LINE_END) {
+                    n++
+                    val k = photoSteps(d, geom.photoSpacingM)
+                    for (i in 0..k) photos += frame.toGeo(a + (b - a) * (i.toDouble() / k), params.heightM)
                 }
-                if (leg.survey) {
-                    val a = leg.points.first(); val b = leg.points.last()
-                    wps += Waypoint(geo(a, params.heightM), WaypointKind.LINE_START)
-                    wps += Waypoint(geo(b, params.heightM), WaypointKind.LINE_END)
-                    val n = ceil(a.distanceTo(b) / geom.photoSpacingM - 1e-9).toInt().coerceAtLeast(1)
-                    for (i in 0..n) photos += geo(a + (b - a) * (i.toDouble() / n), params.heightM)
-                } else leg.points.drop(1).dropLast(1).forEach { wps += Waypoint(geo(it, params.heightM), WaypointKind.TRANSIT) }
             }
-            FlightBlock(wps, photos, legs.count { it.survey }, dist)
+            FlightBlock(wps, photos, n, dist)
         }
 
         val warnings = ArrayList<String>()
@@ -119,15 +140,56 @@ object SurveyPlanner {
         if (params.speedMs > geom.maxSpeedMs + 1e-9) warnings +=
             "Velocidade alta demais para a câmera: use no máximo ${"%.1f".format(PT, floor(geom.maxSpeedMs * 10) / 10)} m/s ou reduza a sobreposição frontal."
         if (blocks.size > 1) warnings +=
-            "A área se divide em ${blocks.size} blocos sem ligação interna segura. O deslocamento entre eles sai do polígono e deve ser feito em modo manual."
+            "A área se divide em ${blocks.size} blocos sem ligação interna segura. O deslocamento entre eles sai do polígono: o voo automático para no fim de cada bloco e espera você."
         if (params.marginM < MIN_MARGIN_M) warnings += "Foi aplicada a margem mínima de 0,5 m."
         if (params.camera.approximate) warnings += "Dados ópticos aproximados: confira o GSD com uma foto real antes de um trabalho de precisão."
         warnings += "Altura relativa à decolagem: em terreno inclinado, a altura real, o GSD e a sobreposição variam."
         return SurveyPlan(
-            blocks, geom, azimuth, spacing, Measure.hectares(polygon), blocks.sumOf { it.lineCount },
+            blocks, geom, azimuthDeg, lineSpacingM, Measure.hectares(polygon), blocks.sumOf { it.lineCount },
             blocks.sumOf { it.photos.size }, blocks.sumOf { it.distanceM }, time, interval,
             ceil(time / (params.usableBatteryMin * 60)).toInt().coerceAtLeast(1), warnings,
         )
+    }
+
+    /** Intervalos entre fotos numa linha: iguais e nunca maiores que o exigido. */
+    internal fun photoSteps(length: Double, spacing: Double) = ceil(length / spacing - 1e-9).toInt().coerceAtLeast(1)
+
+    /** Retângulo da faixa pronta, um pouco além das pontas porque a foto cobre além do ponto em que foi tirada. */
+    private fun strip(a: Vec2, b: Vec2, half: Double): List<Vec2> {
+        val d = b - a
+        val len = hypot(d.x, d.y)
+        val u = if (len < 1e-6) Vec2(1.0, 0.0) else d * (1 / len)
+        val n = Vec2(-u.y, u.x) * half
+        val p = a - u * half; val q = b + u * half
+        return listOf(p + n, q + n, q - n, p - n)
+    }
+
+    /** Tira da reta y o que já foi feito e devolve o resto, estendido em [overlap] sobre a parte pronta. */
+    private fun pending(free: List<ClosedFloatingPointRange<Double>>, y: Double, strips: List<List<Vec2>>, overlap: Double): List<ClosedFloatingPointRange<Double>> {
+        if (strips.isEmpty()) return free
+        val done = strips.mapNotNull { q ->
+            val xs = q.indices.mapNotNull { i ->
+                val s = q[i]; val t = q[(i + 1) % q.size]
+                if ((s.y > y) != (t.y > y)) s.x + (y - s.y) * (t.x - s.x) / (t.y - s.y) else null
+            }
+            if (xs.size < 2) null else xs.min() to xs.max()
+        }.sortedBy { it.first }
+        return free.flatMap { f ->
+            val left = ArrayList<Pair<Double, Double>>()
+            var from = f.start
+            for ((lo, hi) in done) {
+                if (lo > from) left += from to min(lo, f.endInclusive)
+                from = max(from, hi)
+                if (from >= f.endInclusive) break
+            }
+            if (from < f.endInclusive) left += from to f.endInclusive
+            val grown = ArrayList<Pair<Double, Double>>()
+            for ((s, t) in left) if (t - s >= Region.MIN_LINE) {
+                val a = max(f.start, s - overlap); val b = min(f.endInclusive, t + overlap)
+                if (grown.isNotEmpty() && a <= grown.last().second) grown[grown.lastIndex] = grown.last().first to b else grown += a to b
+            }
+            grown.map { it.first..it.second }
+        }
     }
 
     private val PT = java.util.Locale.forLanguageTag("pt-BR")

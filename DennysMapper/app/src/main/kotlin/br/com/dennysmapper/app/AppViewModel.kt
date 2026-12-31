@@ -25,6 +25,7 @@ import br.com.dennysmapper.planner.CoverageReport
 import br.com.dennysmapper.planner.Guidance
 import br.com.dennysmapper.planner.RouteGuide
 import br.com.dennysmapper.planner.SurveyPlan
+import br.com.dennysmapper.planner.Strip
 import br.com.dennysmapper.planner.SurveyPlanner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -62,7 +63,17 @@ data class UiState(
     val customTiles: String = "",
     val landscape: Boolean = false,
     val message: String? = null,
+    val auto: AutoStatus = AutoStatus(),
+    /** Missões começadas, pela área. */
+    val sessions: Map<String, Session> = emptyMap(),
+    /** O que impede o voo automático agora. */
+    val obstacles: List<String> = emptyList(),
+    val returnBattery: Int = 30,
+    val phone: PhoneFix? = null,
 ) {
+    val session: Session? get() = sessions[selectedId]
+    val done: List<Strip> get() = session?.done.orEmpty()
+
     val area: Area? get() = areas.firstOrNull { it.id == selectedId }
 }
 
@@ -77,10 +88,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var planning: Job? = null
     private var guide: RouteGuide? = null
     private var loaded = false
+    private val sessionsFile = SafeFile(File(app.filesDir, "andamento.geojson"))
+    private val auto = AutoFlight(drone)
+    private val gps = PhoneGps(app) { fix -> _state.update { it.copy(phone = fix) } }
+    /** Missão que está no ar e o que já estava pronto antes desta bateria. */
+    private var flying: Session? = null
 
     init {
         _state.update {
-            it.copy(maxHeight = prefs.getFloat("altura", 120f).toDouble(), maxDistance = prefs.getFloat("distancia", 500f).toDouble(), customTiles = prefs.getString("mapa", "").orEmpty(), landscape = prefs.getBoolean("horizontal", false))
+            it.copy(maxHeight = prefs.getFloat("altura", 120f).toDouble(), maxDistance = prefs.getFloat("distancia", 500f).toDouble(), customTiles = prefs.getString("mapa", "").orEmpty(), landscape = prefs.getBoolean("horizontal", false), returnBattery = prefs.getInt("bateria_retorno", 30))
         }
         viewModelScope.launch {
             val r = withContext(Dispatchers.IO) {
@@ -89,6 +105,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             r.onSuccess { (a, m) -> loaded = true; _state.update { it.copy(areas = a + it.areas, missions = m + it.missions) } }
                 .onFailure { e -> say("Não foi possível ler os dados salvos: ${e.message}. Nada será sobrescrito.") }
         }
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { runCatching { sessionsFile.read()?.let(Codec::decodeSessions).orEmpty() } }
+                .onSuccess { list -> _state.update { s -> s.copy(sessions = list.associateBy { it.area.id } + s.sessions) } }
+                .onFailure { e -> say("Não foi possível ler a missão em andamento: ${e.message}") }
+        }
+        // Fora da linha principal, para a tela ocupada não atrasar os comandos do drone.
+        viewModelScope.launch(Dispatchers.Default) { while (isActive) { autoTick(); delay(100) } }
         viewModelScope.launch { drone.state.collect(::onDrone) }
         viewModelScope.launch { while (isActive) { checkSafety(); delay(1000) } }
     }
@@ -108,20 +131,36 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- Áreas e desenho ----------
 
-    fun select(id: String?) { stopGuide(); _state.update { it.copy(selectedId = id, plan = null, planError = null, coverage = null) }; replan() }
+    /** Durante o voo automático a rota não pode mudar por baixo do drone. */
+    private fun locked(): Boolean {
+        if (!auto.status.phase.active) return false
+        say("Pause a missão antes de editar")
+        return true
+    }
+
+    fun select(id: String?) {
+        if (id == _state.value.selectedId && _state.value.plan != null && auto.status.phase.active) return
+        if (locked()) return
+        stopGuide(); auto.reset()
+        _state.update { it.copy(selectedId = id, plan = null, planError = null, coverage = null, form = it.sessions[id]?.form ?: it.form) }
+        replan()
+    }
     fun startDrawing() = _state.update { it.copy(editor = PolygonEditor(), editingId = null) }
     fun editSelected() = _state.update { s -> s.area?.let { s.copy(editor = PolygonEditor.of(it.polygon), editingId = it.id) } ?: s }
     fun edit(change: PolygonEditor.() -> PolygonEditor) = _state.update { s -> s.copy(editor = s.editor?.change()) }
     fun cancelDrawing() = _state.update { it.copy(editor = null, editingId = null) }
 
-    fun finishDrawing() {
+    /** Devolve true se a área foi salva. */
+    fun finishDrawing(): Boolean {
+        if (locked()) return false
         val s = _state.value
-        val polygon = try { s.editor?.toPolygon() ?: return } catch (e: IllegalArgumentException) { return say(e.message) }
+        val polygon = try { s.editor?.toPolygon() ?: return false } catch (e: IllegalArgumentException) { say(e.message); return false }
         val old = s.areas.firstOrNull { it.id == s.editingId }
         val area = old?.copy(polygon = polygon) ?: Area("Área ${s.areas.size + 1}", polygon, color = AREA_COLORS[s.areas.size % AREA_COLORS.size])
         _state.update { it.copy(areas = if (old == null) it.areas + area else it.areas.map { a -> if (a.id == area.id) area else a }, editor = null, editingId = null) }
         select(area.id)
         persist()
+        return true
     }
 
     fun updateArea(area: Area) { _state.update { s -> s.copy(areas = s.areas.map { if (it.id == area.id) area else it }) }; persist() }
@@ -135,8 +174,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun deleteArea() {
         val id = _state.value.selectedId ?: return
-        _state.update { s -> s.copy(areas = s.areas.filter { it.id != id }) }
-        select(null); persist()
+        if (locked()) return
+        _state.update { s -> s.copy(areas = s.areas.filter { it.id != id }, sessions = s.sessions - id) }
+        select(null); persist(); saveSessions()
     }
 
     // ---------- Arquivos ----------
@@ -185,7 +225,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- Missões ----------
 
-    fun edit(form: Form) { stopGuide(); _state.update { it.copy(form = form) }; replan() }
+    fun edit(form: Form) { if (locked()) return; stopGuide(); _state.update { it.copy(form = form) }; replan() }
 
     fun saveMission() {
         val s = _state.value
@@ -198,6 +238,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Reabre a missão com o contorno que ela tinha quando foi salva. */
     fun openMission(m: Mission) {
+        if (locked()) return
+        if (m.area.id in _state.value.sessions && _state.value.areas.any { it.id == m.area.id }) {
+            say("Esta área tem uma missão começada. Para abrir a original, recomece do zero na tela Voar")
+            return select(m.area.id)
+        }
         _state.update { s -> s.copy(areas = if (s.areas.any { it.id == m.area.id }) s.areas.map { if (it.id == m.area.id) it.copy(polygon = m.area.polygon) else it } else s.areas + m.area, form = m.form) }
         select(m.area.id); persist()
     }
@@ -214,9 +259,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val s = _state.value
         val area = s.area ?: return
         planning = viewModelScope.launch {
-            val r = withContext(Dispatchers.Default) { runCatching { SurveyPlanner.plan(area.polygon, s.form.toParams()) } }
-            _state.update { it.copy(plan = r.getOrNull(), planError = r.exceptionOrNull()?.message, coverage = null) }
-            val plan = r.getOrNull()
+            // Missão começada: o que foi feito fica, e só o que falta é replanejado.
+            val old = s.sessions[area.id]
+            val r = withContext(Dispatchers.Default) {
+                runCatching { if (old == null) null to SurveyPlanner.plan(area.polygon, s.form.toParams()) else old.changed(area, s.form).let { it to it.plan() } }
+            }
+            val session = r.getOrNull()?.first
+            _state.update { it.copy(plan = r.getOrNull()?.second, planError = r.exceptionOrNull()?.message, coverage = null, sessions = if (session != null) it.sessions + (area.id to session) else it.sessions) }
+            if (session != null && session != old) saveSessions()
+            val plan = r.getOrNull()?.second
             if (plan != null && _state.value.showCoverage) cover(area, plan, s.form)
         }
     }
@@ -248,6 +299,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val p = position(d)
         if (!d.aircraftConnected && _state.value.intervalOn) _state.update { it.copy(intervalOn = false) }
         if (p == null) { if (_state.value.guidance != null) _state.update { it.copy(guidance = null) }; return }
+        // O plano novo já nasce com a câmera do drone que está ligado.
+        val model = DroneModel.of(d.aircraftModel)
+        if (model != null && model != lastModel) {
+            lastModel = model
+            val s = _state.value
+            if (s.session == null && s.form.drone != model && !auto.status.phase.active) edit(s.form.copy(drone = model))
+        }
         val g = runCatching { guide?.update(p) }.getOrNull()
         _state.update { s ->
             val moved = d.flying == true && (s.track.isEmpty() || Measure.distanceM(s.track.last(), p) >= 1.0)
@@ -258,7 +316,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun checkSafety() {
         val s = _state.value
         val d = drone.state.value
-        val limits = SafetyLimits(maxHeightM = s.maxHeight, maxDistanceM = s.maxDistance)
+        val limits = limits(s)
         val home = if (d.homeLat != null && d.homeLon != null) GeoPoint(d.homeLat!!, d.homeLon!!) else null
         val t = d.telemetry(SystemClock.elapsedRealtime())
         val b = if (d.flying == true) {
@@ -269,8 +327,93 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val far = if (home != null && plan != null) plan.route().maxOf { runCatching { Measure.distanceM(home, it) }.getOrDefault(Double.MAX_VALUE) } else 0.0
             SafetyGate.beforeStart(t, MissionEnvelope(plan?.blocks?.first()?.waypoints?.first()?.point?.alt ?: 0.0, far), limits, pilotConfirmed = true)
         }
-        if (b != s.blockers) _state.update { it.copy(blockers = b) }
+        val o = if (s.auto.phase.active) emptyList() else auto.obstacles(runCatching { job(s) }.getOrNull(), d, limits, SystemClock.elapsedRealtime())
+        if (b != s.blockers || o != s.obstacles) _state.update { it.copy(blockers = b, obstacles = o) }
     }
+
+    // ---------- Voo automático ----------
+
+    private fun limits(s: UiState) = SafetyLimits(maxHeightM = s.maxHeight, maxDistanceM = s.maxDistance, minBatteryInFlight = s.returnBattery, minBatteryToStart = maxOf(50, s.returnBattery + 15))
+
+    private fun job(s: UiState): AutoJob? {
+        val p = s.plan ?: return null
+        val f = s.form.toParams()
+        return AutoJob(p.blocks, f.heightM, p.azimuthDeg, f.speedMs, p.geometry.photoSpacingM, p.lineSpacingM, s.form.gimbalPitch(), s.form.drone)
+    }
+
+    /** Começa a missão ou continua de onde ela parou. Só é chamado depois da confirmação do piloto. */
+    fun startAuto() {
+        val s = _state.value
+        val area = s.area ?: return
+        val plan = s.plan ?: return say("Gere uma missão antes de voar")
+        val job = try { job(s) ?: return } catch (e: IllegalArgumentException) { return say(e.message) }
+        if (job.speedMs > plan.geometry.maxSpeedMs + 1e-9) return say("Velocidade alta demais para a câmera: use no máximo ${"%.1f".format(plan.geometry.maxSpeedMs)} m/s")
+        if (s.intervalOn) toggleInterval(0.0)
+        stopGuide()
+        flying = s.session?.copy(form = s.form) ?: Session(area, s.form, plan.azimuthDeg, plan.lineSpacingM, emptyList(), plan.paths())
+        auto.start(job, SystemClock.elapsedRealtime(), limits(s))?.let { say(it) }
+    }
+
+    fun pauseAuto() = auto.pause()
+
+    fun returnHome() {
+        if (auto.status.phase.active) auto.returnHome() else command("Retorno iniciado") { startReturnHome(it) }
+    }
+
+    /** Fora da tela o Android pode congelar o app: melhor devolver o comando antes. */
+    fun onBackground() { gps.stop(); auto.pause("O app saiu da tela, então a missão foi pausada") }
+    fun onForeground() = gps.start()
+
+    override fun onCleared() { gps.stop(); auto.pause("O app foi fechado") }
+
+    /** Esquece o que já foi feito nesta área e volta à missão inteira. */
+    fun restartMission() {
+        val id = _state.value.selectedId ?: return
+        if (locked()) return
+        auto.reset()
+        _state.update { it.copy(sessions = it.sessions - id, plan = null) }
+        saveSessions(); replan()
+    }
+
+    private var savedRevision = 0
+    private var lastModel: DroneModel? = null
+
+    private fun autoTick() {
+        val s = _state.value
+        try { auto.tick(SystemClock.elapsedRealtime(), limits(s)) } catch (e: Exception) { auto.pause("Erro no voo automático: ${e.message}") }
+        val now = auto.status
+        if (now == s.auto) return
+        val base = flying
+        if (base != null && now.revision != savedRevision) {
+            savedRevision = now.revision
+            val (done, rest) = auto.progress()
+            val x = base.copy(done = base.done + done, remaining = rest)
+            val id = base.area.id
+            // Só vira missão começada depois da primeira faixa pronta.
+            _state.update { it.copy(auto = now, sessions = if (rest.isEmpty()) it.sessions - id else if (x.done.isEmpty()) it.sessions else it.sessions + (id to x)) }
+            saveSessions()
+            if (!now.phase.active) { flying = null; viewModelScope.launch { replan() } }
+        } else _state.update { it.copy(auto = now) }
+    }
+
+    private fun saveSessions() {
+        viewModelScope.launch {
+            saving.withLock {
+                val list = _state.value.sessions.values
+                withContext(Dispatchers.IO) { runCatching { sessionsFile.write(Codec.encodeSessions(list)) } }.onFailure { say("Falha ao salvar o andamento: ${it.message}") }
+            }
+        }
+    }
+
+    // ---------- Simulador do drone ----------
+
+    fun startSimulator() {
+        val s = _state.value
+        val at = s.plan?.blocks?.firstOrNull()?.waypoints?.firstOrNull()?.point ?: return say("Abra uma missão primeiro: o simulador começa perto dela")
+        command("Simulador ligado. Nada voa de verdade") { startSimulator(at.lat, at.lon, it) }
+    }
+
+    fun stopSimulator() = command("Simulador desligado. Reinicie o drone e o app antes de voar de verdade") { stopSimulator(it) }
 
     /** Envia o comando e mostra a recusa do equipamento, se houver. */
     fun command(ok: String, send: DroneLink.((String?) -> Unit) -> Unit) = drone.send { error -> say(error?.let { "Comando recusado: $it" } ?: ok) }
@@ -283,17 +426,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- Ajustes ----------
 
-    fun setLimits(height: Double, distance: Double) {
-        prefs.edit().putFloat("altura", height.toFloat()).putFloat("distancia", distance.toFloat()).apply()
-        _state.update { it.copy(maxHeight = height, maxDistance = distance, message = "Limites salvos") }
+    fun setLimits(height: Double, distance: Double, returnBattery: Int) {
+        prefs.edit().putInt("bateria_retorno", returnBattery).putFloat("altura", height.toFloat()).putFloat("distancia", distance.toFloat()).apply()
+        _state.update { it.copy(maxHeight = height, maxDistance = distance, returnBattery = returnBattery, message = "Limites salvos") }
     }
 
     fun setLandscape(on: Boolean) { prefs.edit().putBoolean("horizontal", on).apply(); _state.update { it.copy(landscape = on) } }
 
     fun setTiles(url: String) {
-        val typed = url.trim()
-        // Só a chave do MapTiler também serve: o app monta o endereço do satélite dele.
-        val u = if (Regex("[A-Za-z0-9_]{16,}").matches(typed)) "https://api.maptiler.com/tiles/satellite-v2/{z}/{x}/{y}.jpg?key=$typed" else typed
+        val u = MapStyles.fromKey(url.trim())
         if (u.isNotEmpty() && !(u.startsWith("https://") && listOf("{x}", "{y}", "{z}").all { it in u })) return say("O endereço precisa começar com https:// e conter {z}, {x} e {y}")
         prefs.edit().putString("mapa", u).apply()
         _state.update { it.copy(customTiles = u, message = "Fonte de mapa salva") }

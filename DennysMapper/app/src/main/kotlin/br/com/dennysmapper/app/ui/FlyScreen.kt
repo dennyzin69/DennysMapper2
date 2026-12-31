@@ -25,7 +25,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
@@ -43,17 +42,17 @@ import kotlin.math.roundToInt
 private enum class FlyView(val label: String) { MAP("Mapa"), CAMERA("Câmera"), SPLIT("Dividido") }
 
 @Composable
-fun FlyScreen(vm: AppViewModel, s: UiState, d: DroneState, toMissions: () -> Unit) {
-    var mode by rememberSaveable { mutableStateOf(FlyView.MAP) }
-    var base by rememberSaveable { mutableStateOf(BaseMap.SATELLITE) }
+fun FlyScreen(vm: AppViewModel, s: UiState, d: DroneState, startOnCamera: Boolean, back: () -> Unit, toMissions: () -> Unit) {
+    var mode by rememberSaveable { mutableStateOf(if (startOnCamera) FlyView.CAMERA else FlyView.MAP) }
+    var base by rememberSaveable { mutableStateOf(BaseMap.best(s.customTiles)) }
     var tools by rememberSaveable { mutableStateOf(false) }
     var askReturn by remember { mutableStateOf(false) }
     val handle = remember { MapHandle() }
     val route = remember(s.plan) { s.plan?.route().orEmpty() }
     val here = if (d.lat != null && d.lon != null) GeoPoint(d.lat!!, d.lon!!) else null
 
-    val view = LocalView.current
-    DisposableEffect(view) { view.keepScreenOn = true; onDispose { view.keepScreenOn = false } }
+    val home = if (d.homeLat != null && d.homeLon != null) GeoPoint(d.homeLat!!, d.homeLon!!) else null
+    val auto = s.auto.phase.active
     LaunchedEffect(handle.map, s.plan == null) { s.area?.let { handle.fit(it.polygon.outer) } }
 
     // Alerta sonoro só em voo e só quando surge um problema novo.
@@ -68,43 +67,64 @@ fun FlyScreen(vm: AppViewModel, s: UiState, d: DroneState, toMissions: () -> Uni
         known = if (d.flying == true) s.blockers else emptySet()
     }
 
+    // Aviso sonoro quando a missão para sozinha ou termina.
+    var wasAuto by remember { mutableStateOf(auto) }
+    LaunchedEffect(auto) {
+        if (wasAuto && !auto) runCatching {
+            val tone = ToneGenerator(AudioManager.STREAM_ALARM, 90)
+            tone.startTone(ToneGenerator.TONE_PROP_BEEP2, 900)
+            kotlinx.coroutines.delay(1000)
+            tone.release()
+        }
+        wasAuto = auto
+    }
+
     Column(Modifier.fillMaxSize().background(Night)) {
-        TelemetryBar(d, here)
+        TelemetryBar(d, here, home, back)
         PanelLayout(main = {
+            Box(Modifier.fillMaxSize()) {
             FlightViews(mode, { mode = it }, map = { m ->
-                MapCanvas(handle, base, s.customTiles, s.areas, s.selectedId, s.plan, m, track = s.track, drone = d, next = s.guidance?.let { route.getOrNull(it.nextIndex) })
+                MapCanvas(handle, base, s.customTiles, s.areas, s.selectedId, s.plan, m, track = s.track, drone = d, next = s.guidance?.let { route.getOrNull(it.nextIndex) }, phone = s.phone, done = s.done)
             }, camera = { m ->
                 Box(m.background(Color.Black), contentAlignment = Alignment.Center) {
                     CameraView(vm.drone, Modifier.fillMaxSize())
                     if (!d.videoAvailable) Text("Sem vídeo", color = Soft, style = MaterialTheme.typography.bodySmall)
                 }
             })
+            FlightDial(d, here, home, s.phone?.point, Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 30.dp))
+            if (auto) StopButton(Modifier.align(Alignment.TopCenter).padding(top = 10.dp)) { vm.pauseAuto() }
+            }
         }) {
+            AutoPanel(vm, s, d, toMissions)
             if (d.flying == true && s.blockers.isNotEmpty()) Glass(Modifier.fillMaxWidth()) {
                 Text("Atenção: assuma o controle", color = Danger, style = MaterialTheme.typography.titleMedium)
                 s.blockers.forEach { Text(it.message, color = Ink) }
             }
             ButtonGrid(FlyView.entries, 3) { v, m -> GlassButton(v.label, m, active = v == mode) { mode = v } }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GlassButton("Foto", Modifier.weight(1f), enabled = d.cameraConnected && !d.recording) { vm.command("Foto enviada") { takePhoto(it) } }
-                GlassButton(if (d.recording) "Parar vídeo" else "Gravar", Modifier.weight(1f), enabled = d.cameraConnected, active = d.recording) { val on = !d.recording; vm.command(if (on) "Gravando" else "Gravação encerrada") { setRecording(on, it) } }
+                GlassButton("Foto", Modifier.weight(1f), enabled = d.cameraConnected && !d.recording && !auto) { vm.command("Foto enviada") { takePhoto(it) } }
+                GlassButton(if (d.recording) "Parar vídeo" else "Gravar", Modifier.weight(1f), enabled = d.cameraConnected && !auto, active = d.recording) { val on = !d.recording; vm.command(if (on) "Gravando" else "Gravação encerrada") { setRecording(on, it) } }
             }
             GlassButton("Voltar para casa", Modifier.fillMaxWidth(), enabled = d.flying == true, color = Amber) { askReturn = true }
             if (s.guiding) GuidePanel(vm, s)
-            else GlassButton(if (s.plan == null) "Escolher missão" else "Preparar missão", Modifier.fillMaxWidth(), active = s.plan != null) { if (s.plan == null) toMissions() else vm.startGuide() }
+            else if (s.plan != null && !auto) GlassButton("Pilotar a rota manualmente", Modifier.fillMaxWidth()) { vm.startGuide() }
             GlassButton(if (tools) "Recolher câmera e gimbal" else "Câmera e gimbal", Modifier.fillMaxWidth()) { tools = !tools }
-            if (tools) CameraTools(vm, s, d)
+            if (tools && !auto) CameraTools(vm, s, d)
             Title("Mapa")
             LayerPicker(base, s.customTiles) { base = it }
-            GlassButton("Achar drone", Modifier.fillMaxWidth(), enabled = here != null) { here?.let { handle.fit(listOf(it)) } }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GlassButton("Drone", Modifier.weight(1f), enabled = here != null) { here?.let { handle.fit(listOf(it)) } }
+                GlassButton("Eu", Modifier.weight(1f), enabled = s.phone != null) { s.phone?.let { handle.fit(listOf(it.point)) } }
+                GlassButton("Base H", Modifier.weight(1f), enabled = home != null) { home?.let { handle.fit(listOf(it)) } }
+            }
         }
     }
 
     if (askReturn) AlertDialog(
         onDismissRequest = { askReturn = false },
         title = { Text("Voltar para casa?") },
-        text = { Text("O drone sobe até a altura de retorno definida no DJI Fly e volta ao ponto de decolagem. Confira se o caminho está livre. Você pode retomar pelo controle.") },
-        confirmButton = { TextButton({ askReturn = false; vm.command("Retorno iniciado") { startReturnHome(it) } }) { Text("Iniciar retorno") } },
+        text = { Text("O drone sobe até a altura de retorno${d.returnHeightM?.let { " de $it m" } ?: " definida no DJI Fly"} e volta ao ponto de decolagem. Confira se o caminho está livre. Você pode retomar pelo controle.") },
+        confirmButton = { TextButton({ askReturn = false; vm.returnHome() }) { Text("Iniciar retorno") } },
         dismissButton = {
             Row {
                 TextButton({ askReturn = false; vm.command("Retorno cancelado") { stopReturnHome(it) } }) { Text("Cancelar retorno em curso") }
@@ -116,13 +136,15 @@ fun FlyScreen(vm: AppViewModel, s: UiState, d: DroneState, toMissions: () -> Uni
 
 /** Uma linha só, para sobrar altura na horizontal. Desliza para o lado quando não couber. */
 @Composable
-private fun TelemetryBar(d: DroneState, here: GeoPoint?) = Row(
-    Modifier.fillMaxWidth().background(Color(0xFF11181C)).horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp),
+private fun TelemetryBar(d: DroneState, here: GeoPoint?, home: GeoPoint?, back: () -> Unit) = Row(
+    Modifier.fillMaxWidth().background(Color(0xFF11181C)).horizontalScroll(rememberScrollState()).padding(end = 12.dp),
     horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically,
 ) {
-    val home = if (d.homeLat != null && d.homeLon != null) GeoPoint(d.homeLat!!, d.homeLon!!) else null
+    BackArrow(back)
+    if (d.simulator) Text("SIMULADOR", color = Amber, style = MaterialTheme.typography.titleMedium)
     Metric("Conexão", if (d.aircraftConnected) d.aircraftModel ?: "Drone" else if (d.controllerConnected) "Só controle" else "Desconectado", color = if (d.aircraftConnected) Mint else Amber)
-    Metric("Bateria", d.batteryPercent?.let { "$it%" } ?: "—", color = if ((d.batteryPercent ?: 100) < 30) Danger else Ink)
+    Metric("Drone", d.batteryPercent?.let { "$it%" } ?: "—", color = if ((d.batteryPercent ?: 100) < 30) Danger else Ink)
+    Metric("Controle", d.controllerBattery?.let { "$it%" } ?: "—", color = if ((d.controllerBattery ?: 100) < 20) Danger else Ink)
     Metric("Altura", num(d.heightM, "m"))
     Metric("Velocidade", num(d.horizontalSpeed, "m/s"))
     Metric("Vertical", num(d.verticalSpeed, "m/s"))

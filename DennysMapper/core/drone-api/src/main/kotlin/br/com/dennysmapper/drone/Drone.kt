@@ -20,6 +20,8 @@ data class DroneProfile(
             intervalPhoto = Support.NEEDS_HARDWARE_TEST,
             simulator = Support.NEEDS_HARDWARE_TEST,
         )
+        /** Aceito desde a MSDK 5.13, com os controles sem tela. O app usa nele o mesmo voo por Virtual Stick do Mini 3. */
+        val DJI_MINI_4_PRO = DJI_MINI_3.copy(model = "DJI Mini 4 Pro", controllers = setOf("RC-N2", "RC-N3"), nativeWaypoints = Support.NEEDS_HARDWARE_TEST)
     }
 }
 

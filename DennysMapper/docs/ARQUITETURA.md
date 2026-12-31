@@ -1,4 +1,4 @@
-# Arquitetura (versão 0.4.1)
+# Arquitetura (versão 0.5.0)
 
 ```
 :app ─┬─ :core:planner ─── :core:geo
@@ -16,7 +16,17 @@
 | `:app` | Telas em Compose, mapa MapLibre, gravação local |
 
 Regras: `:core:*` nunca importa Android nem DJI. Dado não recebido fica nulo e aparece como "—".
-O app não envia comandos de Virtual Stick. O único comando de voo é o retorno para casa, com confirmação.
+O voo automático usa Virtual Stick, igual no Mini 3 e no Mini 4 Pro, em três camadas:
+
+- `MissionPilot` (core/planner): lógica pura. Recebe posição e velocidade, devolve velocidade. Sobe, alinha, avança 6 m para conferir se o drone obedece na direção certa e só então voa a rota.
+- `AutoFlight` (app): decolagem, tomada do comando, fotos, motivos de parada e retorno. Não depende do Android nem da SDK.
+- `DjiLink` (drone/dji): só repassa os comandos à SDK.
+
+Regra: na dúvida, para no ar e devolve o comando. Param a missão: manche mexido, botão de pausa, troca de modo, telemetria atrasada, posição congelada, poucos satélites, limites, desvio do comando, câmera recusando fotos e app fora da tela. Só bateria baixa e fim da missão mandam voltar para casa.
+
+O andamento é salvo em `andamento.geojson` a cada foto. Ao mudar direção, altura ou contorno, `SurveyPlanner.plan` recebe as faixas prontas e planeja só o resto, com uma faixa de sobreposição.
+
+Sem desvio de obstáculos. O que o drone faz se o app fechar no meio do voo ainda precisa ser verificado no simulador da aeronave.
 
 ## Situação
 
@@ -34,7 +44,10 @@ O app não envia comandos de Virtual Stick. O único comando de voo é o retorno
 | Qualidade das fotos, registro por foto (CSV) | Não iniciado | |
 | Recuperação de missão, relatório PDF | Não iniciado | |
 | Comparação e GeoTIFF, backup, exportação em lote | Não iniciado | |
-| Waypoints, órbita, fachada, Virtual Stick | Não iniciado | |
+| Voo automático por Virtual Stick | Pronto, testado só em simulação no computador | `MissionPilot`, `AutoFlight` |
+| Troca de bateria e replanejamento parcial | Pronto, testado só em simulação no computador | `Session`, `SurveyPlanner` |
+| Mini 4 Pro | Cálculo pronto, sem teste com o drone | `DroneModel` |
+| Waypoints, órbita, fachada | Não iniciado | |
 
 ## App Key da DJI
 
