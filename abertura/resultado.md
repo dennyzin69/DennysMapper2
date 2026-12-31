@@ -14,4 +14,4 @@
 - ✅ Horizontal: Câmera
 - ✅ Horizontal: Voo no mapa
 - ✅ Horizontal: Ajustes
-- ✅ Segunda abertura
+- ❌ Segunda abertura: o app fechou
