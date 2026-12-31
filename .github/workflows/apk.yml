@@ -1,4 +1,4 @@
-name: Dennys Mapper 0.3.0
+name: Dennys Mapper 0.4.0
 on:
   push:
     branches: [main]
@@ -13,6 +13,7 @@ jobs:
     env:
       DJI_APP_KEY: ${{ secrets.DJI_APP_KEY }}
       GH_TOKEN: ${{ github.token }}
+      BUILD_NUMBER: ${{ github.run_number }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
@@ -46,7 +47,7 @@ jobs:
           cat > 'DennysMapper/README.md' <<'FIM_ARQ'
           # Dennys Mapper
 
-          Planejamento de mapeamento aéreo para Android, offline, com foco agrícola. Versão 0.3.0.
+          Planejamento de mapeamento aéreo para Android, offline, com foco agrícola. Versão 0.4.0.
 
           > A integração DJI usa a SDK oficial e exige uma App Key (ver `docs/ARQUITETURA.md`). Ela ainda não foi testada com o drone real.
 
@@ -132,8 +133,9 @@ jobs:
                   // API 28: o leitor de Shapefile usa métodos de ByteBuffer ausentes antes dela.
                   minSdk = 28
                   targetSdk = 35
-                  versionCode = 4
-                  versionName = "0.3.0"
+                  // Cada compilação no GitHub recebe um número maior, para o Android aceitar a atualização por cima.
+                  versionCode = 100 + (System.getenv("BUILD_NUMBER")?.toIntOrNull() ?: 0)
+                  versionName = "0.4.0"
 
                   // App Key da DJI: criada em developer.dji.com para o pacote br.com.dennysmapper.
                   // Fica fora do código, na variável de ambiente (ou segredo do GitHub) DJI_APP_KEY.
@@ -318,6 +320,8 @@ jobs:
           import br.com.dennysmapper.gis.Geometry
           import br.com.dennysmapper.gis.Gis
           import br.com.dennysmapper.gis.GisFormat
+          import br.com.dennysmapper.planner.Coverage
+          import br.com.dennysmapper.planner.CoverageReport
           import br.com.dennysmapper.planner.Guidance
           import br.com.dennysmapper.planner.RouteGuide
           import br.com.dennysmapper.planner.SurveyPlan
@@ -343,6 +347,8 @@ jobs:
               val form: Form = Form(),
               val plan: SurveyPlan? = null,
               val planError: String? = null,
+              val showCoverage: Boolean = false,
+              val coverage: CoverageReport? = null,
               /** Desenho em andamento; [editingId] é a área sendo editada, ou null para uma nova. */
               val editor: PolygonEditor? = null,
               val editingId: String? = null,
@@ -354,6 +360,7 @@ jobs:
               val maxHeight: Double = 120.0,
               val maxDistance: Double = 500.0,
               val customTiles: String = "",
+              val landscape: Boolean = false,
               val message: String? = null,
           ) {
               val area: Area? get() = areas.firstOrNull { it.id == selectedId }
@@ -373,7 +380,7 @@ jobs:
 
               init {
                   _state.update {
-                      it.copy(maxHeight = prefs.getFloat("altura", 120f).toDouble(), maxDistance = prefs.getFloat("distancia", 500f).toDouble(), customTiles = prefs.getString("mapa", "").orEmpty())
+                      it.copy(maxHeight = prefs.getFloat("altura", 120f).toDouble(), maxDistance = prefs.getFloat("distancia", 500f).toDouble(), customTiles = prefs.getString("mapa", "").orEmpty(), landscape = prefs.getBoolean("horizontal", false))
                   }
                   viewModelScope.launch {
                       val r = withContext(Dispatchers.IO) {
@@ -401,7 +408,7 @@ jobs:
 
               // ---------- Áreas e desenho ----------
 
-              fun select(id: String?) { stopGuide(); _state.update { it.copy(selectedId = id, plan = null, planError = null) }; replan() }
+              fun select(id: String?) { stopGuide(); _state.update { it.copy(selectedId = id, plan = null, planError = null, coverage = null) }; replan() }
               fun startDrawing() = _state.update { it.copy(editor = PolygonEditor(), editingId = null) }
               fun editSelected() = _state.update { s -> s.area?.let { s.copy(editor = PolygonEditor.of(it.polygon), editingId = it.id) } ?: s }
               fun edit(change: PolygonEditor.() -> PolygonEditor) = _state.update { s -> s.copy(editor = s.editor?.change()) }
@@ -508,8 +515,20 @@ jobs:
                   val area = s.area ?: return
                   planning = viewModelScope.launch {
                       val r = withContext(Dispatchers.Default) { runCatching { SurveyPlanner.plan(area.polygon, s.form.toParams()) } }
-                      _state.update { it.copy(plan = r.getOrNull(), planError = r.exceptionOrNull()?.message) }
+                      _state.update { it.copy(plan = r.getOrNull(), planError = r.exceptionOrNull()?.message, coverage = null) }
+                      val plan = r.getOrNull()
+                      if (plan != null && _state.value.showCoverage) cover(area, plan, s.form)
                   }
+              }
+
+              private suspend fun cover(area: Area, plan: SurveyPlan, form: Form) {
+                  val r = withContext(Dispatchers.Default) { runCatching { val p = form.toParams(); Coverage.analyze(area.polygon, plan, p.camera, p.heightM, form.gimbalPitch()) } }
+                  _state.update { it.copy(coverage = r.getOrNull(), message = r.exceptionOrNull()?.message ?: it.message) }
+              }
+
+              fun toggleCoverage() {
+                  _state.update { it.copy(showCoverage = !it.showCoverage, coverage = null) }
+                  if (_state.value.showCoverage) replan()
               }
 
               // ---------- Voo assistido ----------
@@ -569,8 +588,12 @@ jobs:
                   _state.update { it.copy(maxHeight = height, maxDistance = distance, message = "Limites salvos") }
               }
 
+              fun setLandscape(on: Boolean) { prefs.edit().putBoolean("horizontal", on).apply(); _state.update { it.copy(landscape = on) } }
+
               fun setTiles(url: String) {
-                  val u = url.trim()
+                  val typed = url.trim()
+                  // Só a chave do MapTiler também serve: o app monta o endereço do satélite dele.
+                  val u = if (Regex("[A-Za-z0-9_]{16,}").matches(typed)) "https://api.maptiler.com/tiles/satellite-v2/{z}/{x}/{y}.jpg?key=$typed" else typed
                   if (u.isNotEmpty() && !(u.startsWith("https://") && listOf("{x}", "{y}", "{z}").all { it in u })) return say("O endereço precisa começar com https:// e conter {z}, {x} e {y}")
                   prefs.edit().putString("mapa", u).apply()
                   _state.update { it.copy(customTiles = u, message = "Fonte de mapa salva") }
@@ -692,6 +715,8 @@ jobs:
           import br.com.dennysmapper.gis.Geometry
           import br.com.dennysmapper.gis.Gis
           import br.com.dennysmapper.gis.GisFormat
+          import br.com.dennysmapper.planner.Autonomy
+          import br.com.dennysmapper.planner.AutonomyInput
           import br.com.dennysmapper.planner.CameraProfile
           import br.com.dennysmapper.planner.SurveyParams
           import br.com.dennysmapper.planner.SurveyPlan
@@ -720,6 +745,13 @@ jobs:
               val azimuth: String = "",
               val raw: Boolean = false,
               val reverse: Boolean = false,
+              /** Inclinação usada na visualização da cobertura. O planejador calcula as linhas para -90°. */
+              val gimbal: String = "-90",
+              val batteryMin: String = "25",
+              val reserve: String = "30",
+              val ferry: String = "200",
+              val photoStop: String = "0",
+              val batteries: String = "3",
           ) {
               private fun num(s: String, label: String) =
                   s.trim().replace(',', '.').toDoubleOrNull() ?: throw IllegalArgumentException("Preencha o campo $label")
@@ -734,6 +766,13 @@ jobs:
                   azimuthDeg = if (azimuth.isBlank()) null else num(azimuth, "Direção"),
                   reverse = reverse,
               )
+
+              fun gimbalPitch() = num(gimbal, "Gimbal").also { require(it in -90.0..-20.0) { "O gimbal deve ficar entre -90° e -20°" } }
+
+              fun autonomy(plan: SurveyPlan) = Autonomy.estimate(AutonomyInput(
+                  plan.estimatedTimeS, plan.photoCount, num(speed, "Velocidade"), num(batteryMin, "Autonomia"), num(reserve, "Reserva") / 100,
+                  num(ferry, "Deslocamento"), num(photoStop, "Parada por foto"), num(batteries, "Baterias").toInt(),
+              ))
           }
 
           data class Mission(val id: String, val name: String, val createdAt: Long, val area: Area, val form: Form)
@@ -755,14 +794,19 @@ jobs:
               fun encodeMissions(list: List<Mission>) = Gis.write(GisFormat.GEOJSON, list.map { m ->
                   m.area.toFeature(with(m.form) {
                       mapOf("missao_id" to m.id, "missao" to m.name, "criada" to m.createdAt, "altura" to height, "velocidade" to speed, "frontal" to frontal,
-                          "lateral" to side, "margem" to margin, "azimute" to azimuth, "raw" to raw, "inverter" to reverse)
+                          "lateral" to side, "margem" to margin, "azimute" to azimuth, "raw" to raw, "inverter" to reverse,
+                          "gimbal" to gimbal, "autonomia" to batteryMin, "reserva" to reserve, "deslocamento" to ferry, "parada_foto" to photoStop, "baterias" to batteries)
                   })
               }, "missoes").bytes
 
               fun decodeMissions(bytes: ByteArray) = Gis.read(GisFormat.GEOJSON, bytes.inputStream()).features.map { f ->
                   fun s(k: String) = f.properties[k]?.toString().orEmpty()
+                  // Missões salvas por versões antigas não têm os campos novos.
+                  val d = Form()
+                  fun or(k: String, default: String) = s(k).ifEmpty { default }
                   Mission(s("missao_id"), s("missao"), (f.properties["criada"] as? Long) ?: 0L, f.toArea(),
-                      Form(s("altura"), s("velocidade"), s("frontal"), s("lateral"), s("margem"), s("azimute"), f.properties["raw"] == true, f.properties["inverter"] == true))
+                      Form(s("altura"), s("velocidade"), s("frontal"), s("lateral"), s("margem"), s("azimute"), f.properties["raw"] == true, f.properties["inverter"] == true,
+                          or("gimbal", d.gimbal), or("autonomia", d.batteryMin), or("reserva", d.reserve), or("deslocamento", d.ferry), or("parada_foto", d.photoStop), or("baterias", d.batteries)))
               }
           }
 
@@ -784,12 +828,15 @@ jobs:
           package br.com.dennysmapper.app
 
           import android.content.Context
+          import android.net.ConnectivityManager
           import org.maplibre.android.geometry.LatLngBounds
           import org.maplibre.android.offline.OfflineManager
           import org.maplibre.android.offline.OfflineRegion
           import org.maplibre.android.offline.OfflineRegionError
           import org.maplibre.android.offline.OfflineRegionStatus
           import org.maplibre.android.offline.OfflineTilePyramidRegionDefinition
+          import java.net.HttpURLConnection
+          import java.net.URL
           import kotlin.math.PI
           import kotlin.math.asinh
           import kotlin.math.floor
@@ -800,6 +847,7 @@ jobs:
               /** Sentinel-2 sem nuvens (EOX, 2016, CC BY 4.0). Resolução de 10 m: mostra talhões, não detalhes. */
               SATELLITE("Satélite", 14, true),
               STREETS("Ruas", 14, true),
+              TERRAIN("Terreno", 14, true),
               /** Endereço informado pelo usuário, sob a licença que ele contratou; por isso não há download em massa. */
               CUSTOM("Minha fonte", 20, false),
           }
@@ -807,11 +855,22 @@ jobs:
           object MapStyles {
               const val STREETS_URL = "https://tiles.openfreemap.org/styles/liberty"
               /** Endereço simbólico: o conteúdo é gravado no banco do mapa antes do download. */
-              const val SATELLITE_URL = "https://dennysmapper.invalid/satelite.json"
+              const val SATELLITE_URL = "https://dennysmapper.invalid/satelite-v2.json"
+              private const val TERRAIN_URL = "https://dennysmapper.invalid/terreno.json"
+              const val SATELLITE_TILES = "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg"
+              const val TERRAIN_TILES = "https://tiles.maps.eox.at/wmts/1.0.0/terrain-light_3857/default/g/{z}/{y}/{x}.jpg"
               val satellite = raster(
-                  "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2016_3857/default/g/{z}/{y}/{x}.jpg", BaseMap.SATELLITE.maxZoom,
-                  "Sentinel-2 cloudless 2016 por EOX (dados Copernicus modificados)",
+                  SATELLITE_TILES, BaseMap.SATELLITE.maxZoom,
+                  "Sentinel-2 cloudless https://s2maps.eu por EOX IT Services GmbH (contém dados Copernicus Sentinel modificados 2016 e 2017)",
               )
+              val terrain = raster(TERRAIN_TILES, BaseMap.TERRAIN.maxZoom, "Terrain Light: dados © OpenStreetMap e outros, renderização © EOX")
+
+              /** Endereço do estilo e, se ele for montado pelo app, o conteúdo. */
+              fun offlineStyle(base: BaseMap): Pair<String, String?> = when (base) {
+                  BaseMap.SATELLITE -> SATELLITE_URL to satellite
+                  BaseMap.TERRAIN -> TERRAIN_URL to terrain
+                  else -> STREETS_URL to null
+              }
 
               fun custom(url: String) = raster(url, BaseMap.CUSTOM.maxZoom, "Fonte do usuário")
 
@@ -863,10 +922,10 @@ jobs:
               })
 
               fun download(base: BaseMap, bounds: LatLngBounds, name: String, progress: (Int) -> Unit, done: () -> Unit, failed: (String) -> Unit) {
-                  val url = if (base == BaseMap.STREETS) MapStyles.STREETS_URL else MapStyles.SATELLITE_URL
-                  if (base == BaseMap.SATELLITE) {
+                  val (url, content) = MapStyles.offlineStyle(base)
+                  if (content != null) {
                       val now = System.currentTimeMillis() / 1000
-                      manager.putResourceWithUrl(url, MapStyles.satellite.toByteArray(), now, now + 10L * 365 * 86400, null, false)
+                      manager.putResourceWithUrl(url, content.toByteArray(), now, now + 10L * 365 * 86400, null, false)
                   }
                   val area = OfflineTilePyramidRegionDefinition(url, bounds, MIN_ZOOM.toDouble(), base.maxZoom.toDouble(), context.resources.displayMetrics.density)
                   manager.createOfflineRegion(area, name.toByteArray(), object : OfflineManager.CreateOfflineRegionCallback {
@@ -892,6 +951,40 @@ jobs:
                   override fun onError(error: String) = failed(error)
               })
           }
+
+          /** Pede um bloco real ao servidor para explicar um mapa vazio em vez de mostrar tela escura. */
+          object MapProbe {
+              /** Bloqueia: chamar fora da thread principal. Devolve o problema, ou null se o mapa responde. */
+              fun problem(context: Context, base: BaseMap, customTiles: String, lat: Double, lon: Double): String? {
+                  if (context.getSystemService(ConnectivityManager::class.java).activeNetwork == null)
+                      return "Sem internet. Só aparecem as regiões que você baixou em Mapas."
+                  val template = when (base) {
+                      BaseMap.SATELLITE -> MapStyles.SATELLITE_TILES
+                      BaseMap.TERRAIN -> MapStyles.TERRAIN_TILES
+                      BaseMap.STREETS -> MapStyles.STREETS_URL
+                      BaseMap.CUSTOM -> customTiles
+                  }
+                  val z = 10
+                  val n = 2.0.pow(z)
+                  val x = floor((lon + 180) / 360 * n).toInt()
+                  val y = floor((1 - asinh(tan(lat.coerceIn(-85.0, 85.0) * PI / 180)) / PI) / 2 * n).toInt()
+                  return try {
+                      val c = URL(template.replace("{z}", "$z").replace("{x}", "$x").replace("{y}", "$y")).openConnection() as HttpURLConnection
+                      c.connectTimeout = 10_000; c.readTimeout = 10_000
+                      try {
+                          when {
+                              c.responseCode == 401 || c.responseCode == 403 -> "O provedor recusou o acesso (${c.responseCode}). Confira a chave da fonte de mapa em Ajustes."
+                              c.responseCode == 429 -> "O provedor limitou o uso por excesso de pedidos. Tente mais tarde ou use Ruas."
+                              c.responseCode != 200 -> "O servidor de ${base.label} respondeu com erro ${c.responseCode}. Use outra camada por enquanto."
+                              base != BaseMap.STREETS && c.contentType?.startsWith("image/") != true -> "O servidor de ${base.label} não devolveu uma imagem."
+                              else -> null
+                          }
+                      } finally { c.disconnect() }
+                  } catch (e: java.io.IOException) {
+                      "Não consegui falar com o servidor de ${base.label}. Só aparecem as regiões baixadas."
+                  }
+              }
+          }
           FIM_ARQ
           mkdir -p 'DennysMapper/app/src/main/kotlin/br/com/dennysmapper/app'
           cat > 'DennysMapper/app/src/main/kotlin/br/com/dennysmapper/app/UsbActivity.kt' <<'FIM_ARQ'
@@ -914,8 +1007,11 @@ jobs:
           cat > 'DennysMapper/app/src/main/kotlin/br/com/dennysmapper/app/ui/AppShell.kt' <<'FIM_ARQ'
           package br.com.dennysmapper.app.ui
 
+          import android.app.Activity
+          import android.content.pm.ActivityInfo
           import androidx.annotation.DrawableRes
           import androidx.compose.animation.Crossfade
+          import androidx.compose.foundation.background
           import androidx.compose.foundation.clickable
           import androidx.compose.foundation.layout.*
           import androidx.compose.foundation.rememberScrollState
@@ -933,10 +1029,17 @@ jobs:
           import androidx.compose.runtime.setValue
           import androidx.compose.ui.Alignment
           import androidx.compose.ui.Modifier
+          import androidx.compose.ui.graphics.Color
+          import androidx.compose.ui.platform.LocalView
           import androidx.compose.ui.res.painterResource
+          import androidx.compose.ui.unit.coerceIn
           import androidx.compose.ui.unit.dp
+          import androidx.core.view.WindowCompat
+          import androidx.core.view.WindowInsetsCompat
+          import androidx.core.view.WindowInsetsControllerCompat
           import androidx.lifecycle.viewmodel.compose.viewModel
           import br.com.dennysmapper.app.AppViewModel
+          import br.com.dennysmapper.app.BaseMap
           import br.com.dennysmapper.app.R
           import br.com.dennysmapper.app.UiState
           import br.com.dennysmapper.drone.DroneState
@@ -954,48 +1057,101 @@ jobs:
               val s by vm.state.collectAsState()
               val d by vm.drone.state.collectAsState()
               var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
+              val view = LocalView.current
               Surface(Modifier.fillMaxSize(), color = Night) {
-                  Box(Modifier.fillMaxSize()) {
-                      Crossfade(tab, label = "tela") { t ->
-                          when (t) {
-                              Tab.HOME -> HomeScreen(vm, s, d) { tab = it }
-                              Tab.FLY -> FlyScreen(vm, s, d) { tab = Tab.MISSIONS }
-                              Tab.MISSIONS -> MissionsScreen(vm, s) { tab = it }
-                              Tab.MAPS -> MapsScreen(vm, s) { tab = Tab.MISSIONS }
-                              Tab.SETTINGS -> SettingsScreen(vm, s, d)
+                  BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))) {
+                      val wide = maxWidth > maxHeight
+                      // Na horizontal cada linha conta: as barras do Android somem e voltam ao deslizar a borda.
+                      LaunchedEffect(wide) {
+                          (view.context as? Activity)?.window?.let { w ->
+                              WindowCompat.getInsetsController(w, view).run {
+                                  systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                                  if (wide) hide(WindowInsetsCompat.Type.systemBars()) else show(WindowInsetsCompat.Type.systemBars())
+                              }
                           }
                       }
-                      Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                      LaunchedEffect(s.landscape) {
+                          (view.context as? Activity)?.requestedOrientation = if (s.landscape) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                      }
+                      // A navegação tem área própria: nada do conteúdo passa por baixo dela.
+                      Box(Modifier.fillMaxSize().padding(start = if (wide) RAIL else 0.dp, bottom = if (wide) 0.dp else BAR)) {
+                          Crossfade(tab, label = "tela") { t ->
+                              when (t) {
+                                  Tab.HOME -> HomeScreen(vm, s, d) { tab = it }
+                                  Tab.FLY -> FlyScreen(vm, s, d) { tab = Tab.MISSIONS }
+                                  Tab.MISSIONS -> MissionsScreen(vm, s) { tab = it }
+                                  Tab.MAPS -> MapsScreen(vm, s) { tab = Tab.MISSIONS }
+                                  Tab.SETTINGS -> SettingsScreen(vm, s, d)
+                              }
+                          }
                           s.message?.let { m ->
                               LaunchedEffect(m) { delay(6000); vm.say(null) }
-                              Glass(Modifier.clickable { vm.say(null) }.padding(bottom = 8.dp)) { Text(m, style = MaterialTheme.typography.bodyMedium) }
+                              Glass(Modifier.align(Alignment.BottomCenter).padding(12.dp).widthIn(max = 480.dp).clickable { vm.say(null) }, fill = Color(0xF5151C20)) { Text(m, style = MaterialTheme.typography.bodyMedium) }
                           }
-                          NavBar(tab) { tab = it }
+                      }
+                      if (wide) Column(Modifier.align(Alignment.CenterStart).width(RAIL).fillMaxHeight().background(BarColor), verticalArrangement = Arrangement.SpaceEvenly) {
+                          Tab.entries.forEach { NavItem(it, it == tab, Modifier.fillMaxWidth()) { tab = it } }
+                      } else Row(Modifier.align(Alignment.BottomCenter).height(BAR).fillMaxWidth().background(BarColor), verticalAlignment = Alignment.CenterVertically) {
+                          Tab.entries.forEach { NavItem(it, it == tab, Modifier.weight(1f)) { tab = it } }
                       }
                   }
               }
           }
 
-          /** Espaço que as telas reservam para a barra de navegação. */
-          val NAV_SPACE = 84.dp
+          private val RAIL = 72.dp
+          private val BAR = 64.dp
+          private val BarColor = Color(0xFF11181C)
 
           @Composable
-          private fun NavBar(selected: Tab, onSelect: (Tab) -> Unit) = Glass(Modifier.widthIn(max = 480.dp).fillMaxWidth(), corner = 28.dp, padding = 4.dp) {
-              Row {
-                  Tab.entries.forEach { t ->
-                      val color = if (t == selected) Mint else Soft
-                      Column(Modifier.weight(1f).clickable { onSelect(t) }.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                          Icon(painterResource(t.icon), contentDescription = null, tint = color, modifier = Modifier.size(24.dp))
-                          Text(t.label, style = MaterialTheme.typography.labelSmall, color = color, maxLines = 1)
-                      }
+          private fun NavItem(t: Tab, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
+              val color = if (on) Mint else Soft
+              Column(modifier.clickable(onClick = onClick).padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                  Icon(painterResource(t.icon), contentDescription = null, tint = color, modifier = Modifier.size(24.dp))
+                  Text(t.label, style = MaterialTheme.typography.labelSmall, color = color, maxLines = 1)
+              }
+          }
+
+          /**
+           * Área principal com painel lateral (horizontal) ou inferior (vertical). O painel nunca cobre a área
+           * principal: ao abrir, ela encolhe; ao recolher, ela ocupa tudo.
+           */
+          @Composable
+          fun PanelLayout(main: @Composable BoxScope.() -> Unit, panel: @Composable ColumnScope.() -> Unit) = BoxWithConstraints(Modifier.fillMaxSize().background(Night)) {
+              val wide = maxWidth > maxHeight
+              var open by rememberSaveable { mutableStateOf(true) }
+              val side = if (wide && open) (maxWidth * 0.4f).coerceIn(240.dp, 320.dp) else 0.dp
+              val bottom = if (!wide && open) maxHeight * 0.45f else 0.dp
+              Box(Modifier.fillMaxSize().padding(end = side, bottom = bottom)) {
+                  main()
+                  GlassButton(if (open) "Ocultar" else "Painel", Modifier.align(Alignment.BottomEnd).padding(8.dp)) { open = !open }
+              }
+              if (open) Column(
+                  Modifier.align(if (wide) Alignment.CenterEnd else Alignment.BottomCenter)
+                      .then(if (wide) Modifier.width(side).fillMaxHeight() else Modifier.height(bottom).fillMaxWidth())
+                      .background(Color(0xFF11181C)).imePadding().verticalScroll(rememberScrollState()).padding(12.dp),
+                  verticalArrangement = Arrangement.spacedBy(10.dp), content = panel,
+              )
+          }
+
+          /** Botões lado a lado, com a mesma largura, em quantas linhas forem necessárias. */
+          @Composable
+          fun <T> ButtonGrid(items: List<T>, columns: Int = 2, button: @Composable (T, Modifier) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+              items.chunked(columns).forEach { row ->
+                  Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                      row.forEach { button(it, Modifier.weight(1f)) }
+                      repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                   }
               }
           }
+
+          @Composable
+          fun LayerPicker(base: BaseMap, customTiles: String, onPick: (BaseMap) -> Unit) =
+              ButtonGrid(BaseMap.entries.filter { it != BaseMap.CUSTOM || customTiles.isNotBlank() }) { b, m -> GlassButton(b.label, m, active = b == base) { onPick(b) } }
 
           @Composable
           fun ScrollScreen(content: @Composable ColumnScope.() -> Unit) = GlassBackdrop {
               Column(
-                  Modifier.align(Alignment.TopCenter).widthIn(max = 640.dp).fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().padding(16.dp).padding(bottom = NAV_SPACE + 24.dp),
+                  Modifier.align(Alignment.TopCenter).widthIn(max = 640.dp).fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
                   verticalArrangement = Arrangement.spacedBy(14.dp), content = content,
               )
           }
@@ -1065,8 +1221,8 @@ jobs:
           import androidx.compose.ui.graphics.Color
           import androidx.compose.ui.input.pointer.pointerInput
           import androidx.compose.ui.platform.LocalView
-          import androidx.compose.ui.unit.Dp
           import androidx.compose.ui.unit.IntOffset
+          import androidx.compose.ui.unit.coerceIn
           import androidx.compose.ui.unit.dp
           import androidx.compose.ui.viewinterop.AndroidView
           import androidx.compose.ui.zIndex
@@ -1107,114 +1263,35 @@ jobs:
                   known = if (d.flying == true) s.blockers else emptySet()
               }
 
-              BoxWithConstraints(Modifier.fillMaxSize().background(Night)) {
-                  val wide = maxWidth > maxHeight
-                  val fullW = maxWidth
-                  val fullH = maxHeight
-                  var offset by remember { mutableStateOf(Offset(24f, 420f)) }
-                  var size by rememberSaveable { mutableStateOf(1) }
-                  var minimized by rememberSaveable { mutableStateOf(false) }
-                  val floatW: Dp = listOf(170.dp, 230.dp, 310.dp)[size].coerceAtMost(fullW - 24.dp)
-
-                  // Mapa e câmera ficam sempre no mesmo lugar da composição; só o tamanho e a ordem mudam.
-                  @Composable
-                  fun Pane(isMap: Boolean, content: @Composable (Modifier) -> Unit) {
-                      val floating = (mode == FlyView.MAP && !isMap) || (mode == FlyView.CAMERA && isMap)
-                      val place = when {
-                          floating -> Modifier.zIndex(1f).offset {
-                              IntOffset(
-                                  offset.x.coerceIn(0f, max(0f, (fullW - floatW).toPx())).roundToInt(),
-                                  offset.y.coerceIn(0f, max(0f, (fullH - 120.dp).toPx())).roundToInt(),
-                              )
-                          }.width(floatW)
-                          mode == FlyView.SPLIT && wide -> Modifier.width(fullW / 2).fillMaxHeight().offset(x = if (isMap) fullW / 2 else 0.dp)
-                          mode == FlyView.SPLIT -> Modifier.fillMaxWidth().height(fullH / 2).offset(y = if (isMap) fullH / 2 else 0.dp)
-                          else -> Modifier.fillMaxSize()
-                      }
-                      val shape = RoundedCornerShape(if (floating) 18.dp else 0.dp)
-                      Column(place.clip(shape).then(if (floating) Modifier.border(1.dp, Color(0x66FFFFFF), shape) else Modifier)) {
-                          if (floating) Row(
-                              Modifier.fillMaxWidth().background(Color(0xE6151C20)).pointerInput(fullW, fullH, floatW) {
-                                  detectDragGestures { change, drag ->
-                                      change.consume()
-                                      offset = Offset(
-                                          (offset.x + drag.x).coerceIn(0f, max(0f, fullW.toPx() - floatW.toPx())),
-                                          (offset.y + drag.y).coerceIn(0f, max(0f, fullH.toPx() - 120.dp.toPx())),
-                                      )
-                                  }
-                              }.padding(4.dp),
-                              verticalAlignment = Alignment.CenterVertically,
-                          ) {
-                              TextButton(onClick = { mode = if (isMap) FlyView.MAP else FlyView.CAMERA }) { Text(if (isMap) "Mapa" else "Câmera") }
-                              Spacer(Modifier.weight(1f))
-                              TextButton(onClick = { size = (size + 1) % 3 }) { Text("Tam.") }
-                              TextButton(onClick = { minimized = !minimized }) { Text(if (minimized) "+" else "–") }
+              Column(Modifier.fillMaxSize().background(Night)) {
+                  TelemetryBar(d, here)
+                  PanelLayout(main = {
+                      FlightViews(mode, { mode = it }, map = { m ->
+                          MapCanvas(handle, base, s.customTiles, s.areas, s.selectedId, s.plan, m, track = s.track, drone = d, next = s.guidance?.let { route.getOrNull(it.nextIndex) })
+                      }, camera = { m ->
+                          Box(m.background(Color.Black), contentAlignment = Alignment.Center) {
+                              CameraView(vm.drone, Modifier.fillMaxSize())
+                              if (!d.videoAvailable) Text("Sem vídeo", color = Soft, style = MaterialTheme.typography.bodySmall)
                           }
-                          content(
-                              when {
-                                  !floating -> Modifier.fillMaxWidth().weight(1f)
-                                  minimized -> Modifier.fillMaxWidth().height(0.dp)
-                                  else -> Modifier.fillMaxWidth().height(floatW * 0.62f)
-                              }
-                          )
-                      }
-                  }
-
-                  Pane(true) { m ->
-                      MapCanvas(handle, base, s.customTiles, s.areas, s.selectedId, s.plan, m, track = s.track, drone = d, next = s.guidance?.let { route.getOrNull(it.nextIndex) })
-                  }
-                  Pane(false) { m ->
-                      Box(m.background(Color.Black), contentAlignment = Alignment.Center) {
-                          CameraView(vm.drone, Modifier.fillMaxSize())
-                          if (!d.videoAvailable) Text("Sem vídeo", color = Soft, style = MaterialTheme.typography.bodySmall)
-                      }
-                  }
-
-                  // ---------- Painéis ----------
-                  Column(Modifier.zIndex(2f).statusBarsPadding().displayCutoutPadding().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                      Glass(Modifier.fillMaxWidth(), padding = 12.dp) {
-                          Text(connectionText(d), color = if (d.aircraftConnected) Mint else Amber, style = MaterialTheme.typography.bodySmall)
-                          Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                              val home = if (d.homeLat != null && d.homeLon != null) GeoPoint(d.homeLat!!, d.homeLon!!) else null
-                              Metric("Bateria", d.batteryPercent?.let { "$it%" } ?: "—", color = if ((d.batteryPercent ?: 100) < 30) Danger else Ink)
-                              Metric("Altura", num(d.heightM, "m"))
-                              Metric("Velocidade", num(d.horizontalSpeed, "m/s"))
-                              Metric("Vertical", num(d.verticalSpeed, "m/s"))
-                              Metric("Até a decolagem", if (home != null && here != null) "${num(Measure.distanceM(home, here), 0)} m" else "—")
-                              Metric("Satélites", d.satellites?.toString() ?: "—")
-                              Metric("Sinal", d.signalPercent?.let { "$it%" } ?: "—")
-                              Metric("Rumo", num(d.headingDeg, "°", 0))
-                              Metric("Gimbal", num(d.gimbalPitch, "°", 0))
-                              Metric("Voo", d.flightTimeS?.let { "%d:%02d".format(it / 60, it % 60) } ?: "—")
-                              Metric("Fotos", if (d.cameraConnected) "${d.photoCount}" else "—")
-                              Metric("Modo", d.flightMode ?: "—")
-                              Metric("Posição", here?.let { "%.5f, %.5f".format(java.util.Locale.US, it.lat, it.lon) } ?: "—")
-                          }
-                      }
-                      Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                          FlyView.entries.forEach { v -> GlassButton(v.label, active = v == mode) { mode = v } }
-                          GlassButton(if (base == BaseMap.SATELLITE) "Ruas" else "Satélite") { base = if (base == BaseMap.SATELLITE) BaseMap.STREETS else BaseMap.SATELLITE }
-                          GlassButton("Achar drone", enabled = here != null) { here?.let { handle.fit(listOf(it)) } }
-                      }
-                  }
-
-                  Column(
-                      Modifier.zIndex(2f).align(Alignment.BottomCenter).navigationBarsPadding().padding(10.dp).padding(bottom = NAV_SPACE).widthIn(max = 560.dp),
-                      verticalArrangement = Arrangement.spacedBy(8.dp),
-                  ) {
+                      })
+                  }) {
                       if (d.flying == true && s.blockers.isNotEmpty()) Glass(Modifier.fillMaxWidth()) {
                           Text("Atenção: assuma o controle", color = Danger, style = MaterialTheme.typography.titleMedium)
                           s.blockers.forEach { Text(it.message, color = Ink) }
                       }
-                      if (tools) CameraTools(vm, s, d)
-                      if (s.guiding) GuidePanel(vm, s)
-                      Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                          GlassButton("Foto", enabled = d.cameraConnected && !d.recording) { vm.command("Foto enviada") { takePhoto(it) } }
-                          GlassButton(if (d.recording) "Parar vídeo" else "Gravar", enabled = d.cameraConnected, active = d.recording) { val on = !d.recording; vm.command(if (on) "Gravando" else "Gravação encerrada") { setRecording(on, it) } }
-                          GlassButton("Câmera e gimbal", active = tools) { tools = !tools }
-                          if (!s.guiding) GlassButton(if (s.plan == null) "Escolher missão" else "Preparar missão") { if (s.plan == null) toMissions() else vm.startGuide() }
-                          GlassButton("Voltar para casa", enabled = d.flying == true, color = Amber) { askReturn = true }
+                      ButtonGrid(FlyView.entries, 3) { v, m -> GlassButton(v.label, m, active = v == mode) { mode = v } }
+                      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                          GlassButton("Foto", Modifier.weight(1f), enabled = d.cameraConnected && !d.recording) { vm.command("Foto enviada") { takePhoto(it) } }
+                          GlassButton(if (d.recording) "Parar vídeo" else "Gravar", Modifier.weight(1f), enabled = d.cameraConnected, active = d.recording) { val on = !d.recording; vm.command(if (on) "Gravando" else "Gravação encerrada") { setRecording(on, it) } }
                       }
+                      GlassButton("Voltar para casa", Modifier.fillMaxWidth(), enabled = d.flying == true, color = Amber) { askReturn = true }
+                      if (s.guiding) GuidePanel(vm, s)
+                      else GlassButton(if (s.plan == null) "Escolher missão" else "Preparar missão", Modifier.fillMaxWidth(), active = s.plan != null) { if (s.plan == null) toMissions() else vm.startGuide() }
+                      GlassButton(if (tools) "Recolher câmera e gimbal" else "Câmera e gimbal", Modifier.fillMaxWidth()) { tools = !tools }
+                      if (tools) CameraTools(vm, s, d)
+                      Title("Mapa")
+                      LayerPicker(base, s.customTiles) { base = it }
+                      GlassButton("Achar drone", Modifier.fillMaxWidth(), enabled = here != null) { here?.let { handle.fit(listOf(it)) } }
                   }
               }
 
@@ -1230,6 +1307,97 @@ jobs:
                       }
                   },
               )
+          }
+
+          /** Uma linha só, para sobrar altura na horizontal. Desliza para o lado quando não couber. */
+          @Composable
+          private fun TelemetryBar(d: DroneState, here: GeoPoint?) = Row(
+              Modifier.fillMaxWidth().background(Color(0xFF11181C)).horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp),
+              horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically,
+          ) {
+              val home = if (d.homeLat != null && d.homeLon != null) GeoPoint(d.homeLat!!, d.homeLon!!) else null
+              Metric("Conexão", if (d.aircraftConnected) d.aircraftModel ?: "Drone" else if (d.controllerConnected) "Só controle" else "Desconectado", color = if (d.aircraftConnected) Mint else Amber)
+              Metric("Bateria", d.batteryPercent?.let { "$it%" } ?: "—", color = if ((d.batteryPercent ?: 100) < 30) Danger else Ink)
+              Metric("Altura", num(d.heightM, "m"))
+              Metric("Velocidade", num(d.horizontalSpeed, "m/s"))
+              Metric("Vertical", num(d.verticalSpeed, "m/s"))
+              Metric("Até a decolagem", if (home != null && here != null) "${num(Measure.distanceM(home, here), 0)} m" else "—")
+              Metric("Satélites", d.satellites?.toString() ?: "—")
+              Metric("Sinal", d.signalPercent?.let { "$it%" } ?: "—")
+              Metric("Voo", d.flightTimeS?.let { "%d:%02d".format(it / 60, it % 60) } ?: "—")
+              Metric("Fotos", if (d.cameraConnected) "${d.photoCount}" else "—")
+              Metric("Gimbal", num(d.gimbalPitch, "°", 0))
+              Metric("Rumo", num(d.headingDeg, "°", 0))
+              Metric("Modo", d.flightMode ?: "—")
+              Metric("Posição", here?.let { "%.5f, %.5f".format(java.util.Locale.US, it.lat, it.lon) } ?: "—")
+          }
+
+          /**
+           * Mapa e câmera em destaque, flutuante ou lado a lado. Cada um fica sempre no mesmo lugar da
+           * composição; só mudam o tamanho e a ordem, para o vídeo e o mapa não reiniciarem na troca.
+           */
+          @Composable
+          private fun FlightViews(mode: FlyView, onMode: (FlyView) -> Unit, map: @Composable (Modifier) -> Unit, camera: @Composable (Modifier) -> Unit) = BoxWithConstraints(Modifier.fillMaxSize()) {
+              val fullW = maxWidth
+              val fullH = maxHeight
+              val wide = fullW > fullH
+              var offset by remember { mutableStateOf(Offset(24f, 24f)) }
+              var width by rememberSaveable { mutableStateOf(200f) }
+              var minimized by rememberSaveable { mutableStateOf(false) }
+              val floatW = width.dp.coerceIn(130.dp, max(130f, fullW.value * 0.7f).dp)
+
+              @Composable
+              fun Pane(isMap: Boolean, content: @Composable (Modifier) -> Unit) {
+                  val floating = (mode == FlyView.MAP && !isMap) || (mode == FlyView.CAMERA && isMap)
+                  val place = when {
+                      floating -> Modifier.zIndex(1f).offset {
+                          IntOffset(
+                              offset.x.coerceIn(0f, max(0f, (fullW - floatW).toPx())).roundToInt(),
+                              offset.y.coerceIn(0f, max(0f, (fullH - 90.dp).toPx())).roundToInt(),
+                          )
+                      }.width(floatW)
+                      mode == FlyView.SPLIT && wide -> Modifier.offset(x = if (isMap) fullW / 2 else 0.dp).width(fullW / 2).fillMaxHeight()
+                      mode == FlyView.SPLIT -> Modifier.offset(y = if (isMap) fullH / 2 else 0.dp).fillMaxWidth().height(fullH / 2)
+                      else -> Modifier.fillMaxSize()
+                  }
+                  val shape = RoundedCornerShape(if (floating) 16.dp else 0.dp)
+                  Column(place.clip(shape).then(if (floating) Modifier.border(1.dp, Color(0x66FFFFFF), shape) else Modifier)) {
+                      if (floating) Row(
+                          Modifier.fillMaxWidth().background(Color(0xF0151C20)).pointerInput(fullW, fullH, floatW) {
+                              detectDragGestures { change, drag ->
+                                  change.consume()
+                                  offset = Offset(
+                                      (offset.x + drag.x).coerceIn(0f, max(0f, (fullW - floatW).toPx())),
+                                      (offset.y + drag.y).coerceIn(0f, max(0f, (fullH - 90.dp).toPx())),
+                                  )
+                              }
+                          },
+                          verticalAlignment = Alignment.CenterVertically,
+                      ) {
+                          TextButton(onClick = { onMode(if (isMap) FlyView.MAP else FlyView.CAMERA) }) { Text(if (isMap) "Mapa" else "Câmera") }
+                          Spacer(Modifier.weight(1f))
+                          TextButton(onClick = { minimized = !minimized }) { Text(if (minimized) "+" else "–") }
+                      }
+                      Box(
+                          when {
+                              !floating -> Modifier.fillMaxWidth().weight(1f)
+                              minimized -> Modifier.fillMaxWidth().height(0.dp)
+                              else -> Modifier.fillMaxWidth().height(floatW * 0.62f)
+                          }
+                      ) {
+                          content(Modifier.fillMaxSize())
+                          // Canto de redimensionar.
+                          if (floating && !minimized) Box(
+                              Modifier.align(Alignment.BottomEnd).size(44.dp).pointerInput(fullW) {
+                                  detectDragGestures { change, drag -> change.consume(); width = (width + drag.x.toDp().value).coerceIn(130f, max(130f, fullW.value * 0.7f)) }
+                              }, contentAlignment = Alignment.BottomEnd,
+                          ) { Text("⤡", color = Ink, modifier = Modifier.padding(8.dp)) }
+                      }
+                  }
+              }
+
+              Pane(true, map)
+              Pane(false, camera)
           }
 
           @Composable
@@ -1296,12 +1464,10 @@ jobs:
           cat > 'DennysMapper/app/src/main/kotlin/br/com/dennysmapper/app/ui/Glass.kt' <<'FIM_ARQ'
           package br.com.dennysmapper.app.ui
 
-          import android.os.Build
           import androidx.compose.foundation.background
           import androidx.compose.foundation.border
           import androidx.compose.foundation.clickable
           import androidx.compose.foundation.layout.*
-          import androidx.compose.foundation.shape.CircleShape
           import androidx.compose.foundation.shape.RoundedCornerShape
           import androidx.compose.material3.MaterialTheme
           import androidx.compose.material3.Text
@@ -1309,7 +1475,6 @@ jobs:
           import androidx.compose.runtime.Composable
           import androidx.compose.ui.Alignment
           import androidx.compose.ui.Modifier
-          import androidx.compose.ui.draw.blur
           import androidx.compose.ui.draw.clip
           import androidx.compose.ui.graphics.Brush
           import androidx.compose.ui.graphics.Color
@@ -1341,11 +1506,11 @@ jobs:
            * Sobre vídeo e mapa não há desfoque: desfocar imagem ao vivo a cada quadro custaria bateria e fluidez em voo.
            */
           @Composable
-          fun Glass(modifier: Modifier = Modifier, corner: Dp = 22.dp, padding: Dp = 14.dp, content: @Composable ColumnScope.() -> Unit) {
+          fun Glass(modifier: Modifier = Modifier, corner: Dp = 22.dp, padding: Dp = 14.dp, fill: Color = Color(0xB811181C), content: @Composable ColumnScope.() -> Unit) {
               val shape = RoundedCornerShape(corner)
               Column(
                   modifier.clip(shape)
-                      .background(Color(0xB811181C))
+                      .background(fill)
                       .background(Brush.verticalGradient(listOf(Color(0x2EFFFFFF), Color(0x0AFFFFFF))))
                       .border(1.dp, Brush.verticalGradient(listOf(Color(0x73FFFFFF), Color(0x14FFFFFF))), shape)
                       .padding(padding),
@@ -1353,13 +1518,12 @@ jobs:
               )
           }
 
-          /** Fundo das telas sem mapa: manchas de luz desfocadas no Android 12 ou mais novo, gradiente simples nos demais. */
+          /** Fundo das telas sem mapa: manchas de luz em gradiente radial, sem bordas e iguais em qualquer Android. */
           @Composable
           fun GlassBackdrop(content: @Composable BoxScope.() -> Unit) = Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF13201F), Night)))) {
-              if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                  Box(Modifier.offset((-70).dp, 40.dp).size(260.dp).blur(90.dp).background(Color(0x5538D9C0), CircleShape))
-                  Box(Modifier.align(Alignment.CenterEnd).offset(90.dp, 60.dp).size(280.dp).blur(100.dp).background(Color(0x40FFB84D), CircleShape))
-              }
+              fun glow(color: Color) = Brush.radialGradient(listOf(color, color.copy(alpha = 0f)))
+              Box(Modifier.offset((-160).dp, (-40).dp).requiredSize(460.dp).background(glow(Color(0x5538D9C0))))
+              Box(Modifier.align(Alignment.CenterEnd).offset(170.dp, 80.dp).requiredSize(480.dp).background(glow(Color(0x3DFFB84D))))
               content()
           }
 
@@ -1409,6 +1573,12 @@ jobs:
           import android.graphics.PointF
           import android.graphics.RectF
           import android.view.MotionEvent
+          import androidx.compose.foundation.layout.Box
+          import androidx.compose.foundation.layout.fillMaxSize
+          import androidx.compose.foundation.layout.padding
+          import androidx.compose.foundation.layout.widthIn
+          import androidx.compose.material3.MaterialTheme
+          import androidx.compose.material3.Text
           import androidx.compose.runtime.Composable
           import androidx.compose.runtime.DisposableEffect
           import androidx.compose.runtime.LaunchedEffect
@@ -1417,18 +1587,23 @@ jobs:
           import androidx.compose.runtime.remember
           import androidx.compose.runtime.rememberUpdatedState
           import androidx.compose.runtime.setValue
+          import androidx.compose.ui.Alignment
           import androidx.compose.ui.Modifier
+          import androidx.compose.ui.graphics.Color
           import androidx.compose.ui.platform.LocalContext
+          import androidx.compose.ui.unit.dp
           import androidx.compose.ui.viewinterop.AndroidView
           import androidx.lifecycle.Lifecycle
           import androidx.lifecycle.LifecycleEventObserver
           import androidx.lifecycle.compose.LocalLifecycleOwner
           import br.com.dennysmapper.app.Area
           import br.com.dennysmapper.app.BaseMap
+          import br.com.dennysmapper.app.MapProbe
           import br.com.dennysmapper.app.MapStyles
           import br.com.dennysmapper.app.route
           import br.com.dennysmapper.drone.DroneState
           import br.com.dennysmapper.geo.GeoPoint
+          import br.com.dennysmapper.geo.GeoPolygon
           import br.com.dennysmapper.geo.Handle
           import br.com.dennysmapper.geo.Measure
           import br.com.dennysmapper.geo.PolygonEditor
@@ -1436,7 +1611,11 @@ jobs:
           import br.com.dennysmapper.gis.Geometry
           import br.com.dennysmapper.gis.Gis
           import br.com.dennysmapper.gis.GisFormat
+          import br.com.dennysmapper.planner.CoverageReport
           import br.com.dennysmapper.planner.SurveyPlan
+          import kotlinx.coroutines.Dispatchers
+          import kotlinx.coroutines.delay
+          import kotlinx.coroutines.withContext
           import org.maplibre.android.MapLibre
           import org.maplibre.android.camera.CameraUpdateFactory
           import org.maplibre.android.geometry.LatLng
@@ -1475,7 +1654,7 @@ jobs:
               }
           }
 
-          private val SOURCES = listOf("dm-areas", "dm-rotulos", "dm-rota", "dm-trajeto", "dm-desenho", "dm-pontos", "dm-marcas", "dm-drone")
+          private val SOURCES = listOf("dm-areas", "dm-falhas", "dm-fotos", "dm-rotulos", "dm-rota", "dm-trajeto", "dm-desenho", "dm-pontos", "dm-marcas", "dm-drone")
           private const val EMPTY = "{\"type\":\"FeatureCollection\",\"features\":[]}"
           private fun json(f: List<Feature>) = if (f.isEmpty()) EMPTY else String(Gis.write(GisFormat.GEOJSON, f, "mapa").bytes)
           private fun line(p: List<GeoPoint>) = if (p.size < 2) emptyList() else listOf(Feature(Geometry.Line(p)))
@@ -1496,6 +1675,7 @@ jobs:
               track: List<GeoPoint> = emptyList(),
               drone: DroneState? = null,
               next: GeoPoint? = null,
+              coverage: CoverageReport? = null,
               draw: DrawActions? = null,
               onTap: (GeoPoint) -> Unit = {},
           ) {
@@ -1598,6 +1778,7 @@ jobs:
                       BaseMap.STREETS -> Style.Builder().fromUri(MapStyles.STREETS_URL)
                       BaseMap.CUSTOM -> Style.Builder().fromJson(MapStyles.custom(customTiles))
                       BaseMap.SATELLITE -> Style.Builder().fromJson(MapStyles.satellite)
+                      BaseMap.TERRAIN -> Style.Builder().fromJson(MapStyles.terrain)
                   }
                   m.setStyle(builder) { s -> addLayers(s, density); style = s }
               }
@@ -1616,6 +1797,11 @@ jobs:
                   })
               }
               LaunchedEffect(style, plan) { put("dm-rota", plan?.blocks.orEmpty().flatMap { b -> line(b.waypoints.map { it.point.copy(alt = null) }) }) }
+              LaunchedEffect(style, coverage) {
+                  // Contornos de milhares de fotos deixariam o mapa lento e ilegível; a análise continua usando todas.
+                  put("dm-fotos", coverage?.footprints.orEmpty().take(1500).map { Feature(Geometry.Line(it + it.first())) })
+                  put("dm-falhas", coverage?.weakCells.orEmpty().take(8000).map { Feature(Geometry.Polygon(GeoPolygon(it.corners)), null, mapOf("cor" to if (it.photos == 0) "#FF3B3B" else "#FFB000")) })
+              }
               LaunchedEffect(style, track) { put("dm-trajeto", line(track.map { it.copy(alt = null) })) }
               LaunchedEffect(style, editor, picked) {
                   val d = editor?.draft
@@ -1635,7 +1821,20 @@ jobs:
                   put("dm-drone", if (drone?.lat != null && drone.lon != null) listOf(Feature(Geometry.Point(GeoPoint(drone.lat!!, drone.lon!!)), null, mapOf("rumo" to (drone.headingDeg ?: 0.0)))) else emptyList())
               }
 
-              AndroidView(factory = { view }, modifier = modifier)
+              var problem by remember { mutableStateOf<String?>(null) }
+              LaunchedEffect(handle.map, base, customTiles) {
+                  problem = null
+                  val m = handle.map ?: return@LaunchedEffect
+                  while (true) {
+                      val at = m.cameraPosition.target
+                      problem = withContext(Dispatchers.IO) { MapProbe.problem(context.applicationContext, base, customTiles, at?.latitude ?: -14.2, at?.longitude ?: -51.9) }
+                      delay(if (problem == null) 120_000L else 15_000L)
+                  }
+              }
+              Box(modifier) {
+                  AndroidView(factory = { view }, modifier = Modifier.fillMaxSize())
+                  problem?.let { Glass(Modifier.align(Alignment.TopCenter).padding(10.dp).widthIn(max = 420.dp), padding = 10.dp, fill = Color(0xF0151C20)) { Text(it, color = Amber, style = MaterialTheme.typography.bodySmall) } }
+              }
           }
 
           private fun addLayers(s: Style, density: Float) {
@@ -1644,6 +1843,8 @@ jobs:
               fun color() = Expression.toColor(Expression.get("cor"))
               s.addLayer(FillLayer("dm-areas-f", "dm-areas").withProperties(fillColor(color()), fillOpacity(Expression.get("opac"))))
               s.addLayer(LineLayer("dm-areas-l", "dm-areas").withProperties(lineColor(color()), lineWidth(Expression.get("larg"))))
+              s.addLayer(FillLayer("dm-falhas-f", "dm-falhas").withProperties(fillColor(color()), fillOpacity(0.45f)))
+              s.addLayer(LineLayer("dm-fotos-l", "dm-fotos").withProperties(lineColor("#7DB3FF"), lineWidth(0.8f), lineOpacity(0.55f)))
               s.addLayer(LineLayer("dm-rota-l", "dm-rota").withProperties(lineColor("#5BD6A8"), lineWidth(2f), lineJoin("round")))
               s.addLayer(LineLayer("dm-trajeto-l", "dm-trajeto").withProperties(lineColor("#FF6B8B"), lineWidth(3f), lineJoin("round")))
               s.addLayer(LineLayer("dm-desenho-l", "dm-desenho").withProperties(lineColor("#FFFFFF"), lineWidth(2.5f), lineJoin("round")))
@@ -1688,7 +1889,6 @@ jobs:
           import androidx.compose.foundation.background
           import androidx.compose.foundation.border
           import androidx.compose.foundation.clickable
-          import androidx.compose.foundation.horizontalScroll
           import androidx.compose.foundation.layout.*
           import androidx.compose.foundation.rememberScrollState
           import androidx.compose.foundation.shape.CircleShape
@@ -1759,53 +1959,44 @@ jobs:
                   if ((editor?.draft?.rings?.getOrNull(p.first)?.size ?: 0) <= p.second) picked = null
               }
 
-              Box(Modifier.fillMaxSize()) {
+              PanelLayout(main = {
                   MapCanvas(handle, base, s.customTiles, s.areas, s.selectedId, null, Modifier.fillMaxSize(), editor = editor, editingId = s.editingId, picked = picked, draw = actions,
                       onTap = { p -> vm.select(s.areas.lastOrNull { contains(it.polygon.outer, p) }?.id) })
-
-                  Column(Modifier.statusBarsPadding().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                      Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                          BaseMap.entries.filter { it != BaseMap.CUSTOM || s.customTiles.isNotBlank() }.forEach { b -> GlassButton(b.label, active = b == base) { base = b } }
-                          if (editor == null) GlassButton("Baixar para usar offline") { sheet = Sheet.OFFLINE }
+              }) {
+                  if (editor != null) {
+                      DrawingInfo(s, picked)
+                      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                          GlassButton("Desfazer", Modifier.weight(1f), enabled = editor.canUndo) { vm.edit { undo() } }
+                          GlassButton("Refazer", Modifier.weight(1f), enabled = editor.canRedo) { vm.edit { redo() } }
                       }
-                      if (editor != null) Glass { DrawingInfo(s, picked) }
-                  }
-
-                  Column(
-                      Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp).padding(bottom = NAV_SPACE).widthIn(max = 560.dp),
-                      verticalArrangement = Arrangement.spacedBy(8.dp),
-                  ) {
-                      if (editor != null) {
-                          Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                              GlassButton("Desfazer", enabled = editor.canUndo) { vm.edit { undo() } }
-                              GlassButton("Refazer", enabled = editor.canRedo) { vm.edit { redo() } }
-                              picked?.let { (r, i) -> GlassButton("Excluir vértice", color = Danger) { vm.edit { delete(r, i) }; picked = null } }
-                              if (editor.draft.open) GlassButton("Fechar contorno", enabled = editor.canClose) { vm.edit { close() } }
-                              else GlassButton("Criar furo") { picked = null; vm.edit { startHole() } }
-                          }
-                          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                              GlassButton("Cancelar", Modifier.weight(1f)) { picked = null; vm.cancelDrawing() }
-                              GlassButton("Salvar área", Modifier.weight(1f), active = true) { picked = null; vm.finishDrawing() }
-                          }
-                      } else {
-                          s.area?.let { a ->
-                              Glass(Modifier.fillMaxWidth()) {
-                                  Text(a.name, style = MaterialTheme.typography.titleMedium, color = Ink)
-                                  Text("${num(Measure.hectares(a.polygon), 2)} ha · perímetro ${num(Measure.perimeterM(a.polygon), 0)} m", color = Soft)
-                                  Row(Modifier.padding(top = 10.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                      GlassButton("Gerar missão", active = true) { toMissions() }
-                                      GlassButton("Editar contorno") { vm.editSelected() }
-                                      GlassButton("Dados") { sheet = Sheet.AREA }
-                                      GlassButton("Exportar") { sheet = Sheet.EXPORT }
-                                  }
+                      if (editor.draft.open) GlassButton("Fechar contorno", Modifier.fillMaxWidth(), enabled = editor.canClose) { vm.edit { close() } }
+                      else GlassButton("Criar furo", Modifier.fillMaxWidth()) { picked = null; vm.edit { startHole() } }
+                      picked?.let { (r, i) -> GlassButton("Excluir vértice", Modifier.fillMaxWidth(), color = Danger) { vm.edit { delete(r, i) }; picked = null } }
+                      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                          GlassButton("Cancelar", Modifier.weight(1f)) { picked = null; vm.cancelDrawing() }
+                          GlassButton("Salvar área", Modifier.weight(1f), active = true) { picked = null; vm.finishDrawing() }
+                      }
+                  } else {
+                      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                          GlassButton("Desenhar área", Modifier.weight(1f)) { vm.startDrawing() }
+                          GlassButton("Importar arquivo", Modifier.weight(1f)) { open.launch(arrayOf("*/*")) }
+                      }
+                      s.area?.let { a ->
+                          Glass(Modifier.fillMaxWidth()) {
+                              Title(a.name)
+                              Text("${num(Measure.hectares(a.polygon), 2)} ha · perímetro ${num(Measure.perimeterM(a.polygon), 0)} m", color = Soft, modifier = Modifier.padding(bottom = 10.dp))
+                              GlassButton("Gerar missão", Modifier.fillMaxWidth().padding(bottom = 8.dp), active = true) { toMissions() }
+                              Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                  GlassButton("Editar", Modifier.weight(1f)) { vm.editSelected() }
+                                  GlassButton("Dados", Modifier.weight(1f)) { sheet = Sheet.AREA }
                               }
+                              GlassButton("Exportar", Modifier.fillMaxWidth().padding(top = 8.dp)) { sheet = Sheet.EXPORT }
                           }
-                          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                              GlassButton("Desenhar área", Modifier.weight(1f)) { vm.startDrawing() }
-                              GlassButton("Importar arquivo", Modifier.weight(1f)) { open.launch(arrayOf("*/*")) }
-                          }
-                      }
+                      } ?: Text("Toque num talhão do mapa para ver os dados dele.", color = Soft)
                   }
+                  Title("Camada do mapa")
+                  LayerPicker(base, s.customTiles) { base = it }
+                  if (editor == null) GlassButton("Baixar para usar offline", Modifier.fillMaxWidth()) { sheet = Sheet.OFFLINE }
               }
 
               when (sheet) {
@@ -1935,14 +2126,12 @@ jobs:
           import androidx.compose.foundation.horizontalScroll
           import androidx.compose.foundation.layout.*
           import androidx.compose.foundation.rememberScrollState
-          import androidx.compose.foundation.shape.RoundedCornerShape
           import androidx.compose.foundation.text.KeyboardOptions
           import androidx.compose.material3.*
           import androidx.compose.runtime.*
           import androidx.compose.runtime.saveable.rememberSaveable
           import androidx.compose.ui.Alignment
           import androidx.compose.ui.Modifier
-          import androidx.compose.ui.draw.clip
           import androidx.compose.ui.text.input.KeyboardType
           import androidx.compose.ui.unit.dp
           import br.com.dennysmapper.app.*
@@ -1956,7 +2145,11 @@ jobs:
               val area = s.area
               var base by rememberSaveable { mutableStateOf(BaseMap.SATELLITE) }
               var exporting by remember { mutableStateOf(false) }
-              ScrollScreen {
+              val handle = remember { MapHandle() }
+              LaunchedEffect(handle.map, area?.id, area?.polygon) { handle.fit(area?.polygon?.outer ?: s.areas.flatMap { it.polygon.outer }, 60) }
+              PanelLayout(main = {
+                  MapCanvas(handle, base, s.customTiles, if (area == null) s.areas else listOf(area), area?.id, s.plan, Modifier.fillMaxSize(), coverage = s.coverage)
+              }) {
                   if (s.areas.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                       s.areas.take(100).forEach { a -> GlassButton(a.name, active = a.id == s.selectedId) { vm.select(a.id) } }
                   }
@@ -1965,33 +2158,29 @@ jobs:
                       Text("Selecione uma área acima, ou desenhe e importe em Mapas.", color = Soft, modifier = Modifier.padding(vertical = 8.dp))
                       GlassButton("Abrir mapas") { go(Tab.MAPS) }
                   } else {
-                      val handle = remember { MapHandle() }
-                      LaunchedEffect(handle.map, area.id, area.polygon) { handle.fit(area.polygon.outer, 60) }
-                      Box(Modifier.fillMaxWidth().height(340.dp).clip(RoundedCornerShape(22.dp))) {
-                          MapCanvas(handle, base, s.customTiles, listOf(area), area.id, s.plan, Modifier.fillMaxSize())
-                          GlassButton(if (base == BaseMap.SATELLITE) "Ruas" else "Satélite", Modifier.align(Alignment.TopEnd).padding(10.dp)) { base = if (base == BaseMap.SATELLITE) BaseMap.STREETS else BaseMap.SATELLITE }
-                      }
                       Glass(Modifier.fillMaxWidth()) {
                           val angle = s.plan?.azimuthDeg ?: s.form.azimuth.replace(',', '.').toDoubleOrNull() ?: 0.0
-                          Row(verticalAlignment = Alignment.CenterVertically) {
-                              Text("Direção das linhas: ${num(angle % 180, 0)}°", Modifier.weight(1f))
-                              GlassButton("Automática", active = s.form.azimuth.isBlank()) { vm.edit(s.form.copy(azimuth = "")) }
-                          }
+                          Text("Direção das linhas: ${num(angle % 180, 0)}°")
                           Slider(value = (angle % 180).toFloat(), onValueChange = { vm.edit(s.form.copy(azimuth = it.toInt().toString())) }, valueRange = 0f..179f)
+                          GlassButton("Escolher a melhor direção", Modifier.fillMaxWidth(), active = s.form.azimuth.isBlank()) { vm.edit(s.form.copy(azimuth = "")) }
                       }
                       s.planError?.let { Text(it, color = Danger) }
-                      s.plan?.let { Results(it) }
-                      Fields(s.form, vm::edit)
-                      Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                          GlassButton("Salvar missão", enabled = s.plan != null, active = s.plan != null) { vm.saveMission() }
-                          GlassButton("Exportar", enabled = s.plan != null) { exporting = true }
-                          GlassButton("Ir para o voo", enabled = s.plan != null) { go(Tab.FLY) }
+                      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                          GlassButton("Salvar missão", Modifier.weight(1f), enabled = s.plan != null, active = s.plan != null) { vm.saveMission() }
+                          GlassButton("Exportar", Modifier.weight(1f), enabled = s.plan != null) { exporting = true }
                       }
+                      GlassButton("Ir para o voo", Modifier.fillMaxWidth(), enabled = s.plan != null) { go(Tab.FLY) }
+                      s.plan?.let { Results(it) }
+                      CoveragePanel(vm, s)
+                      Fields(s.form, vm::edit)
+                      s.plan?.let { AutonomyPanel(s.form, it, vm::edit) }
                       Glass(Modifier.fillMaxWidth()) {
                           Title("Execução no DJI Mini 3")
                           Text("Navegação assistida: o app mostra o próximo ponto, o desvio e dispara as fotos, e você pilota. O Mini 3 não aceita missão Waypoint automática.", color = Soft, modifier = Modifier.padding(top = 6.dp))
                       }
                   }
+                  Title("Camada do mapa")
+                  LayerPicker(base, s.customTiles) { base = it }
                   if (s.missions.isNotEmpty()) Glass(Modifier.fillMaxWidth()) {
                       Title("Missões salvas")
                       s.missions.forEach { m ->
@@ -2018,9 +2207,55 @@ jobs:
                   "Linhas" to "${p.lineCount}", "Fotos (estimativa)" to "${p.photoCount}",
                   "Distância" to "${num(p.distanceM / 1000, 2)} km", "Tempo (estimativa)" to "${num(p.estimatedTimeS / 60, 0)} min",
                   "Entre fotos" to "${num(p.geometry.photoSpacingM)} m · ${num(p.photoIntervalS)} s", "Entre linhas" to "${num(p.lineSpacingM)} m",
-                  "Baterias (estimativa)" to "${p.estimatedBatteries}", "Velocidade máxima" to "${num(p.geometry.maxSpeedMs)} m/s",
+                  "Velocidade máxima" to "${num(p.geometry.maxSpeedMs)} m/s",
               ))
               p.warnings.forEach { Text(it, color = Amber, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp)) }
+          }
+
+          @Composable
+          private fun CoveragePanel(vm: AppViewModel, s: UiState) = Glass(Modifier.fillMaxWidth()) {
+              Title("Cobertura das fotos")
+              GlassButton(if (s.showCoverage) "Esconder cobertura" else "Ver cobertura no mapa", Modifier.fillMaxWidth().padding(vertical = 8.dp), enabled = s.plan != null, active = s.showCoverage) { vm.toggleCoverage() }
+              if (s.showCoverage) {
+                  NumberField("Inclinação do gimbal (°)", s.form.gimbal, Modifier.fillMaxWidth()) { vm.edit(s.form.copy(gimbal = it)) }
+                  val c = s.coverage
+                  if (c == null) Text("Calculando…", color = Soft, modifier = Modifier.padding(top = 8.dp)) else {
+                      Spacer(Modifier.height(10.dp))
+                      MetricGrid(listOf(
+                          "Coberta por foto" to "${num(c.covered * 100)}%", "Com 3 fotos ou mais" to "${num(c.reconstructable * 100)}%",
+                          "Sem foto" to "${num(c.uncoveredHa, 2)} ha", "Com menos de 3" to "${num(c.weakHa, 2)} ha",
+                      ))
+                      Text(
+                          when {
+                              c.uncoveredHa > 0 -> "Os trechos em vermelho não aparecem em nenhuma foto e precisam de novas linhas. Reduza a margem ou aumente a sobreposição lateral."
+                              c.weakHa > 0 -> "Em amarelo, trechos com menos de 3 fotos: podem sair com falhas no ortomosaico."
+                              else -> "Toda a área aparece em 3 fotos ou mais."
+                          }, color = if (c.weakHa > 0) Amber else Mint, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp),
+                      )
+                      if (c.footprints.size > 1500) Text("O mapa desenha as primeiras 1.500 fotos; a conta usa todas.", color = Soft, style = MaterialTheme.typography.bodySmall)
+                      Text("Estimativa para terreno plano.", color = Soft, style = MaterialTheme.typography.bodySmall)
+                  }
+              }
+          }
+
+          @Composable
+          private fun AutonomyPanel(f: Form, p: SurveyPlan, edit: (Form) -> Unit) = Glass(Modifier.fillMaxWidth()) {
+              Title("Baterias")
+              val r = remember(f, p) { runCatching { f.autonomy(p) } }
+              r.onSuccess { a ->
+                  Text(
+                      when {
+                          a.batteries == null -> "Uma bateria não chega para ir até a área e voltar com essa reserva."
+                          a.enough -> "Estimativa: ${a.batteries} bateria(s). Você tem o suficiente."
+                          else -> "Estimativa: ${a.batteries} baterias. Faltam ${a.batteries!! - (f.batteries.toIntOrNull() ?: 0)}."
+                      }, color = if (a.enough) Mint else Amber, modifier = Modifier.padding(vertical = 8.dp),
+                  )
+                  MetricGrid(listOf("Mapeamento total" to "${num(a.workTimeS / 60, 0)} min", "Útil por bateria" to "${num(a.usefulPerBatteryS / 60, 0)} min"))
+              }.onFailure { Text(it.message.orEmpty(), color = Danger, modifier = Modifier.padding(vertical = 8.dp)) }
+              FieldRow("Autonomia real (min)", f.batteryMin, { edit(f.copy(batteryMin = it)) }, "Reserva (%)", f.reserve, { edit(f.copy(reserve = it)) })
+              FieldRow("Até a área (m)", f.ferry, { edit(f.copy(ferry = it)) }, "Parada por foto (s)", f.photoStop, { edit(f.copy(photoStop = it)) })
+              NumberField("Baterias que você tem", f.batteries, Modifier.fillMaxWidth()) { edit(f.copy(batteries = it)) }
+              Text("É uma estimativa, não uma garantia: vento, calor e bateria gasta reduzem o tempo. Volte sempre com reserva.", color = Soft, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
           }
 
           @Composable
@@ -2063,6 +2298,7 @@ jobs:
           import androidx.compose.ui.Modifier
           import androidx.compose.ui.unit.dp
           import br.com.dennysmapper.app.AppViewModel
+          import br.com.dennysmapper.app.BuildConfig
           import br.com.dennysmapper.app.UiState
           import br.com.dennysmapper.drone.DroneState
           import br.com.dennysmapper.drone.SdkPhase
@@ -2110,11 +2346,18 @@ jobs:
               }
               Glass(Modifier.fillMaxWidth()) {
                   Title("Satélite de alta resolução")
-                  Text("O satélite incluído tem 10 m de resolução. Para ver detalhes, informe o endereço XYZ de um provedor que você tenha direito de usar.", color = Soft, modifier = Modifier.padding(vertical = 8.dp))
+                  Text("O satélite incluído tem 10 m de resolução. Para ver detalhes, crie uma conta gratuita no MapTiler e cole aqui a sua chave, ou o endereço XYZ de outro provedor que você possa usar. O plano gratuito do MapTiler é para uso não comercial. Essa camada precisa de internet.", color = Soft, modifier = Modifier.padding(vertical = 8.dp))
                   var url by remember(s.customTiles) { mutableStateOf(s.customTiles) }
-                  OutlinedTextField(url, { url = it }, label = { Text("https://…/{z}/{x}/{y}…") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                  OutlinedTextField(url, { url = it }, label = { Text("Chave do MapTiler ou endereço") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                   GlassButton("Salvar fonte", Modifier.padding(top = 10.dp)) { vm.setTiles(url) }
               }
+              Glass(Modifier.fillMaxWidth()) {
+                  Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                      Text("Manter a tela na horizontal", Modifier.weight(1f))
+                      androidx.compose.material3.Switch(checked = s.landscape, onCheckedChange = vm::setLandscape)
+                  }
+              }
+              Text("Dennys Mapper ${BuildConfig.VERSION_NAME} · compilação ${BuildConfig.VERSION_CODE}", color = Soft)
               Text("Mapas não mostram zonas de restrição aérea. Consulte o DECEA antes de voar.", color = Amber)
           }
           FIM_ARQ
@@ -2197,10 +2440,17 @@ jobs:
               }
 
               @Test fun missaoGuardaTodosOsParametros() {
-                  val m = Mission("x", "Voo 1", 1798557815000, area, Form("80,5", "6", "80", "75", "10", "35", raw = true, reverse = true))
+                  val m = Mission("x", "Voo 1", 1798557815000, area, Form("80,5", "6", "80", "75", "10", "35", raw = true, reverse = true, gimbal = "-70", batteries = "5"))
                   val r = Codec.decodeMissions(Codec.encodeMissions(listOf(m)))[0]
                   assertEquals(m.copy(area = r.area), r)
                   assertEquals(80.5, r.form.toParams().heightM, 1e-9)
+              }
+
+              @Test fun missaoDeVersaoAntigaAindaAbre() {
+                  val old = String(Codec.encodeMissions(listOf(Mission("x", "Voo 1", 1L, area, Form()))))
+                      .replace(Regex(",\"(gimbal|autonomia|reserva|deslocamento|parada_foto|baterias)\":\"[^\"]*\""), "")
+                  assertTrue(!old.contains("autonomia"))
+                  assertEquals(Form(), Codec.decodeMissions(old.toByteArray())[0].form)
               }
           }
           FIM_ARQ
@@ -3688,6 +3938,159 @@ jobs:
           }
           FIM_ARQ
           mkdir -p 'DennysMapper/core/planner/src/main/kotlin/br/com/dennysmapper/planner'
+          cat > 'DennysMapper/core/planner/src/main/kotlin/br/com/dennysmapper/planner/Autonomy.kt' <<'FIM_ARQ'
+          package br.com.dennysmapper.planner
+
+          import kotlin.math.ceil
+
+          data class AutonomyInput(
+              val missionTimeS: Double,
+              val photoCount: Int,
+              val speedMs: Double,
+              /** Tempo de voo que a bateria entrega na prática, não o máximo do fabricante. */
+              val batteryMin: Double = 25.0,
+              /** Parte da bateria que não será gasta: retorno, vento e imprevistos. */
+              val reserve: Double = 0.30,
+              /** Distância da decolagem até a área. É percorrida na ida e na volta de cada bateria. */
+              val ferryM: Double = 200.0,
+              /** Tempo parado por foto. Zero quando o drone fotografa em movimento. */
+              val secondsPerPhoto: Double = 0.0,
+              val batteriesAvailable: Int = 3,
+          )
+
+          data class AutonomyResult(
+              val workTimeS: Double,
+              /** Tempo de mapeamento que cabe em cada bateria, já sem reserva e deslocamento. */
+              val usefulPerBatteryS: Double,
+              val overheadPerBatteryS: Double,
+              /** null se uma bateria não chega nem para ir e voltar. */
+              val batteries: Int?,
+              val enough: Boolean,
+          )
+
+          /** Estimativa de baterias. Não é garantia de voo: vento, frio e idade da bateria mudam o resultado. */
+          object Autonomy {
+              /** Decolagem, subida, descida e pouso. */
+              const val TAKEOFF_LANDING_S = 90.0
+
+              fun estimate(i: AutonomyInput): AutonomyResult {
+                  require(i.batteryMin > 0) { "Autonomia deve ser positiva" }
+                  require(i.reserve in 0.0..0.9) { "Reserva deve ficar entre 0% e 90%" }
+                  require(i.speedMs > 0) { "Velocidade deve ser positiva" }
+                  require(i.ferryM >= 0 && i.secondsPerPhoto >= 0) { "Deslocamento e tempo de foto não podem ser negativos" }
+                  val work = i.missionTimeS + i.photoCount * i.secondsPerPhoto
+                  val overhead = TAKEOFF_LANDING_S + 2 * i.ferryM / i.speedMs
+                  val useful = i.batteryMin * 60 * (1 - i.reserve) - overhead
+                  val n = if (useful <= 0) null else ceil(work / useful - 1e-9).toInt().coerceAtLeast(1)
+                  return AutonomyResult(work, useful.coerceAtLeast(0.0), overhead, n, n != null && n <= i.batteriesAvailable)
+              }
+          }
+          FIM_ARQ
+          mkdir -p 'DennysMapper/core/planner/src/main/kotlin/br/com/dennysmapper/planner'
+          cat > 'DennysMapper/core/planner/src/main/kotlin/br/com/dennysmapper/planner/Coverage.kt' <<'FIM_ARQ'
+          package br.com.dennysmapper.planner
+
+          import br.com.dennysmapper.geo.GeoPoint
+          import br.com.dennysmapper.geo.GeoPolygon
+          import br.com.dennysmapper.geo.LocalFrame
+          import br.com.dennysmapper.geo.Vec2
+          import kotlin.math.*
+
+          /** Enquadramento de uma foto no chão, supondo terreno plano. */
+          object Footprint {
+              /**
+               * Cantos (em metros) do enquadramento: raios da câmera cruzados com o chão.
+               * [azimuthDeg] é a direção do nariz do drone e [gimbalPitchDeg] vai de -90 (para baixo) a 0 (horizonte).
+               * null se algum canto da foto aponta para o horizonte ou acima dele.
+               */
+              fun corners(center: Vec2, camera: CameraProfile, heightM: Double, azimuthDeg: Double, gimbalPitchDeg: Double = -90.0): List<Vec2>? {
+                  require(heightM > 0) { "Altura deve ser positiva" }
+                  val tilt = (gimbalPitchDeg + 90) * PI / 180 // 0 = vertical
+                  val a = azimuthDeg * PI / 180
+                  val forward = Vec2(sin(a), cos(a))
+                  val right = Vec2(cos(a), -sin(a))
+                  val w = camera.sensorWidthMm / 2 / camera.focalMm
+                  val h = camera.sensorHeightMm / 2 / camera.focalMm
+                  return listOf(-w to -h, w to -h, w to h, -w to h).map { (x, y) ->
+                      val down = cos(tilt) - y * sin(tilt)
+                      if (down <= 0.05) return null
+                      center + right * (x / down * heightM) + forward * ((sin(tilt) + y * cos(tilt)) / down * heightM)
+                  }
+              }
+          }
+
+          /** Quadrado da grade de análise com menos fotos que o necessário. */
+          data class CoverageCell(val corners: List<GeoPoint>, val photos: Int)
+
+          data class CoverageReport(
+              /** Cantos de cada foto, na ordem do voo. */
+              val footprints: List<List<GeoPoint>>,
+              /** Fração da área vista em ao menos uma foto. */
+              val covered: Double,
+              /** Fração vista em ao menos [Coverage.MIN_VIEWS] fotos, o necessário para reconstruir em 3D com segurança. */
+              val reconstructable: Double,
+              val uncoveredHa: Double,
+              val weakHa: Double,
+              val weakCells: List<CoverageCell>,
+              val cellM: Double,
+          )
+
+          object Coverage {
+              const val MIN_VIEWS = 3
+              private const val MAX_CELLS = 40_000
+
+              fun analyze(area: GeoPolygon, plan: SurveyPlan, camera: CameraProfile, heightM: Double, gimbalPitchDeg: Double = -90.0): CoverageReport {
+                  val frame = LocalFrame.around(area.outer)
+                  val rings = area.rings.map { r -> r.map(frame::toLocal) }
+                  val photos = plan.blocks.flatMap { it.photos }.map(frame::toLocal)
+                  val prints = photos.map { Footprint.corners(it, camera, heightM, plan.azimuthDeg, gimbalPitchDeg) ?: throw PlanningException("Com essa inclinação a foto mostra o horizonte: aproxime o gimbal de -90°") }
+
+                  val x0 = rings[0].minOf { it.x }; val y0 = rings[0].minOf { it.y }
+                  val w = rings[0].maxOf { it.x } - x0; val h = rings[0].maxOf { it.y } - y0
+                  val cell = max(2.0, sqrt(w * h / MAX_CELLS))
+                  val nx = ceil(w / cell).toInt().coerceAtLeast(1); val ny = ceil(h / cell).toInt().coerceAtLeast(1)
+                  val views = IntArray(nx * ny)
+                  fun center(i: Int, j: Int) = Vec2(x0 + (i + 0.5) * cell, y0 + (j + 0.5) * cell)
+
+                  for (q in prints) {
+                      val i0 = floor((q.minOf { it.x } - x0) / cell).toInt().coerceAtLeast(0); val i1 = floor((q.maxOf { it.x } - x0) / cell).toInt().coerceAtMost(nx - 1)
+                      val j0 = floor((q.minOf { it.y } - y0) / cell).toInt().coerceAtLeast(0); val j1 = floor((q.maxOf { it.y } - y0) / cell).toInt().coerceAtMost(ny - 1)
+                      for (j in j0..j1) for (i in i0..i1) if (inside(q, center(i, j))) views[j * nx + i]++
+                  }
+
+                  var total = 0; var none = 0; var weak = 0
+                  val cells = ArrayList<CoverageCell>()
+                  for (j in 0 until ny) for (i in 0 until nx) {
+                      val c = center(i, j)
+                      if (!inside(rings[0], c) || rings.drop(1).any { inside(it, c) }) continue
+                      total++
+                      val v = views[j * nx + i]
+                      if (v == 0) none++
+                      if (v < MIN_VIEWS) {
+                          weak++
+                          val r = cell / 2
+                          cells += CoverageCell(listOf(Vec2(-r, -r), Vec2(r, -r), Vec2(r, r), Vec2(-r, r)).map { frame.toGeo(c + it) }, v)
+                      }
+                  }
+                  val ha = cell * cell / 10_000
+                  return CoverageReport(
+                      prints.map { q -> q.map { frame.toGeo(it) } },
+                      if (total == 0) 0.0 else 1 - none.toDouble() / total, if (total == 0) 0.0 else 1 - weak.toDouble() / total,
+                      none * ha, weak * ha, cells, cell,
+                  )
+              }
+
+              private fun inside(r: List<Vec2>, p: Vec2): Boolean {
+                  var c = false
+                  for (i in r.indices) {
+                      val a = r[i]; val b = r[(i + 1) % r.size]
+                      if ((a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) c = !c
+                  }
+                  return c
+              }
+          }
+          FIM_ARQ
+          mkdir -p 'DennysMapper/core/planner/src/main/kotlin/br/com/dennysmapper/planner'
           cat > 'DennysMapper/core/planner/src/main/kotlin/br/com/dennysmapper/planner/Photogrammetry.kt' <<'FIM_ARQ'
           package br.com.dennysmapper.planner
 
@@ -4213,6 +4616,77 @@ jobs:
           }
           FIM_ARQ
           mkdir -p 'DennysMapper/core/planner/src/test/kotlin/br/com/dennysmapper/planner'
+          cat > 'DennysMapper/core/planner/src/test/kotlin/br/com/dennysmapper/planner/CoverageTest.kt' <<'FIM_ARQ'
+          package br.com.dennysmapper.planner
+
+          import br.com.dennysmapper.geo.*
+          import org.junit.Assert.*
+          import org.junit.Test
+
+          class CoverageTest {
+              private val f = LocalFrame(GeoPoint(-15.8, -47.9))
+              private val cam = CameraProfile.MINI3_12MP
+              private fun poly(vararg v: Pair<Int, Int>) = GeoPolygon(v.map { f.toGeo(Vec2(it.first.toDouble(), it.second.toDouble())) })
+              private val rect = poly(0 to 0, 600 to 0, 600 to 300, 0 to 300)
+              private fun d(a: Vec2, b: Vec2) = a.distanceTo(b)
+
+              @Test fun enquadramentoVerticalBateComAFotogrametria() {
+                  val g = Photogrammetry.compute(cam, 100.0, 0.7, 0.7)
+                  for (az in listOf(0.0, 37.0, 90.0, 215.0)) {
+                      val q = Footprint.corners(Vec2(5.0, 9.0), cam, 100.0, az)!!
+                      assertEquals(g.footprintAcrossM, d(q[0], q[1]), 1e-9)
+                      assertEquals(g.footprintAlongM, d(q[1], q[2]), 1e-9)
+                      assertEquals(5.0, q.sumOf { it.x } / 4, 1e-9); assertEquals(9.0, q.sumOf { it.y } / 4, 1e-9)
+                  }
+                  // Voando para o norte, o lado largo fica leste-oeste.
+                  val n = Footprint.corners(Vec2(0.0, 0.0), cam, 100.0, 0.0)!!
+                  assertEquals(g.footprintAcrossM, n.maxOf { it.x } - n.minOf { it.x }, 1e-9)
+              }
+
+              @Test fun gimbalInclinadoOlhaParaFrente() {
+                  val q = Footprint.corners(Vec2(0.0, 0.0), cam, 100.0, 0.0, -60.0)!!
+                  assertEquals(0.0, q.sumOf { it.x }, 1e-9)
+                  assertTrue(q.all { it.y > 0 })
+                  assertTrue("longe é mais largo", d(q[2], q[3]) > d(q[0], q[1]))
+                  assertEquals(null, Footprint.corners(Vec2(0.0, 0.0), cam, 100.0, 0.0, -10.0))
+              }
+
+              @Test fun missaoNormalCobreTudo() {
+                  val p = SurveyPlanner.plan(rect, SurveyParams())
+                  val r = Coverage.analyze(rect, p, cam, 100.0)
+                  assertEquals(p.photoCount, r.footprints.size)
+                  assertEquals(1.0, r.covered, 1e-9)
+                  assertTrue("${r.reconstructable}", r.reconstructable > 0.98)
+              }
+
+              @Test fun margemGrandeDeixaFaltaEEhApontada() {
+                  val p = SurveyPlanner.plan(rect, SurveyParams(heightM = 40.0, marginM = 60.0))
+                  val r = Coverage.analyze(rect, p, cam, 40.0)
+                  assertTrue(r.covered < 0.95)
+                  assertTrue(r.weakCells.isNotEmpty() && r.weakCells.any { it.photos == 0 })
+                  // O apontamento bate com a fração informada.
+                  assertEquals(1 - r.reconstructable, r.weakHa / 18.0, 0.01)
+              }
+
+              @Test fun furoNaoContaComoFalha() {
+                  val holed = GeoPolygon(rect.outer, listOf(poly(200 to 100, 400 to 100, 400 to 200, 200 to 200).outer))
+                  val p = SurveyPlanner.plan(holed, SurveyParams(heightM = 40.0))
+                  val r = Coverage.analyze(holed, p, cam, 40.0)
+                  assertTrue(r.weakCells.none { c -> val v = f.toLocal(c.corners[0]); v.x > 210 && v.x < 380 && v.y > 110 && v.y < 180 })
+              }
+
+              @Test fun autonomia() {
+                  // 25 min com 30% de reserva = 1050 s; menos 90 s e 2 x 200 m a 8 m/s (50 s) = 910 s úteis.
+                  val a = Autonomy.estimate(AutonomyInput(2640.0, 600, 8.0))
+                  assertEquals(910.0, a.usefulPerBatteryS, 1e-9)
+                  assertEquals(3, a.batteries); assertTrue(a.enough)
+                  assertTrue(!Autonomy.estimate(AutonomyInput(2640.0, 600, 8.0, batteriesAvailable = 2)).enough)
+                  assertEquals(5, Autonomy.estimate(AutonomyInput(2640.0, 600, 8.0, secondsPerPhoto = 3.0)).batteries)
+                  assertEquals(null, Autonomy.estimate(AutonomyInput(600.0, 10, 8.0, ferryM = 5000.0)).batteries)
+              }
+          }
+          FIM_ARQ
+          mkdir -p 'DennysMapper/core/planner/src/test/kotlin/br/com/dennysmapper/planner'
           cat > 'DennysMapper/core/planner/src/test/kotlin/br/com/dennysmapper/planner/PlannerTest.kt' <<'FIM_ARQ'
           package br.com.dennysmapper.planner
 
@@ -4419,7 +4893,7 @@ jobs:
           FIM_ARQ
           mkdir -p 'DennysMapper/docs'
           cat > 'DennysMapper/docs/ARQUITETURA.md' <<'FIM_ARQ'
-          # Arquitetura (versão 0.3.0)
+          # Arquitetura (versão 0.4.0)
 
           ```
           :app ─┬─ :core:planner ─── :core:geo
@@ -4441,19 +4915,21 @@ jobs:
 
           ## Situação
 
-          | Função | Situação |
-          |---|---|
-          | Registro da SDK, USB, telemetria, vídeo, foto, gravação, gimbal, retorno | Escrito com as interfaces oficiais. **Falta testar com o Mini 3** |
-          | Disparo por intervalo | Escrito. Confirmar no Mini 3 se 255 significa contínuo |
-          | Desenho, edição, furos, desfazer, dados da área | Pronto |
-          | Mapa de satélite (10 m), ruas, fonte própria, regiões offline | Pronto, falta testar em campo |
-          | Missão em grade, girar linhas, salvar, duplicar, exportar | Pronto |
-          | Navegação assistida com alertas | Pronta, falta testar em campo |
-          | Exposição, ISO, obturador | Não iniciado |
-          | Waypoints manuais, órbita, inspeção, fachada | Não iniciado |
-          | Registro de voo, vínculo de fotos com GPS | Não iniciado (o trajeto aparece no mapa, mas não é salvo) |
-          | Medição avulsa, terreno, modo demonstração | Não iniciado |
-          | Virtual Stick | Não iniciado. Só depois de validar telemetria e perda de sinal no aparelho |
+          | Função | Situação | Onde |
+          |---|---|---|
+          | Desenho, edição, furos, desfazer, dados da área | Pronto | `PolygonEditor`, `MapsScreen` |
+          | KML, KMZ, SHP, GeoJSON, GPX | Pronto | `:core:gis-io` |
+          | Missão em grade, salvar, duplicar, exportar | Pronto | `SurveyPlanner`, `MissionsScreen` |
+          | Cobertura das fotos e falhas | Novo na 0.4.0 | `Coverage` |
+          | Autonomia e baterias | Novo na 0.4.0 | `Autonomy` |
+          | Tela horizontal com painéis que não cobrem o mapa | Refeito na 0.4.0 | `AppShell`, `FlyScreen` |
+          | Satélite, ruas, terreno, regiões offline, aviso de erro | Corrigido na 0.4.0 | `OfflineMaps`, `MapCanvas` |
+          | SDK da DJI: registro, telemetria, vídeo, câmera, gimbal, retorno | Escrito. **Falta testar com o Mini 3** | `:drone:dji` |
+          | Navegação assistida | Pronta, falta testar em campo | `RouteGuide` |
+          | Qualidade das fotos, registro por foto (CSV) | Não iniciado | |
+          | Recuperação de missão, relatório PDF | Não iniciado | |
+          | Comparação e GeoTIFF, backup, exportação em lote | Não iniciado | |
+          | Waypoints, órbita, fachada, Virtual Stick | Não iniciado | |
 
           ## App Key da DJI
 
@@ -4463,7 +4939,9 @@ jobs:
 
           ## Mapas
 
-          - Satélite: Sentinel-2 cloudless 2016, EOX, CC BY 4.0. Resolução de 10 m.
+          - Satélite: Sentinel-2 cloudless 2016 (camada `s2cloudless_3857`), EOX, CC BY 4.0. Resolução de 10 m.
+          - Terreno: Terrain Light, EOX, com dados OpenStreetMap.
+          - Alta resolução: chave do MapTiler ou endereço próprio, em Ajustes. Só com internet, porque o download depende da licença.
           - Ruas: OpenFreeMap, dados OpenStreetMap.
           - Zonas de restrição aérea não são exibidas.
           FIM_ARQ
@@ -4774,12 +5252,19 @@ jobs:
           import re,sys
           m=re.search(r"text=\"%s\"[^>]*?bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\""%re.escape(sys.argv[1]),sys.stdin.read())
           if m: a,b,c,d=map(int,m.groups()); print((a+c)//2,(b+d)//2)' "$1")
-            if [ -n "$pos" ]; then adb shell input tap $pos; else echo "- ⚠️ não achei \"$1\" na tela" >> "$report"; fi
+            if [ -n "$pos" ]; then adb shell input tap $pos; return 0; else return 1; fi
           }
           adb shell getprop ro.product.cpu.abilist > "$out/processador.txt"
           adb install -g -r "$apk" > "$out/instalacao.txt" 2>&1 || { echo "- ❌ O APK não instalou neste celular virtual" >> "$report"; exit 0; }
           adb logcat -c; start; sleep 25; note "Abertura" 1-inicio
-          i=2; for t in "Mapas" "Missões" "Voar" "Ajustes" "Início"; do alive || { start; sleep 10; }; tap "$t"; sleep 8; note "Tela $t" "$i-tela"; i=$((i+1)); done
+          # A biblioteca da DJI não roda neste processador; o app abre sem ela na segunda tentativa e as telas são testadas assim.
+          alive || { start; sleep 15; }
+          tap "Continuar" || tap "CONTINUAR" && { sleep 6; echo "- ⚠️ Aberto sem a SDK da DJI, incompatível com o celular virtual" >> "$report"; }
+          i=2; for t in "Mapas" "Missões" "Voar" "Ajustes" "Início"; do alive || { start; sleep 10; }; if tap "$t"; then sleep 8; note "Tela $t" "$i-tela"; else echo "- ❌ Tela $t: não consegui abrir" >> "$report"; adb exec-out screencap -p > "$out/$i-tela.png"; fi; i=$((i+1)); done
+          # As mesmas telas na horizontal, como o celular fica no controle.
+          adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation 1; sleep 5
+          i=1; for t in "Mapas" "Missões" "Voar" "Ajustes" "Início"; do if tap "$t"; then sleep 8; note "Horizontal: $t" "h$i-tela"; else echo "- ❌ Horizontal: $t não abriu" >> "$report"; fi; i=$((i+1)); done
+          adb shell settings put system user_rotation 0; i=7
           adb shell am force-stop $pkg; sleep 2; start; sleep 12; note "Segunda abertura" "$i-reabertura"
           adb logcat -d -b crash > "$out/falhas.txt"; adb logcat -d | grep -E "AndroidRuntime|dennysmapper|DEBUG  *:" | tail -400 > "$out/registro.txt"
           adb shell run-as $pkg cat files/falha.txt > "$out/falha-app.txt" 2>/dev/null
@@ -4806,6 +5291,24 @@ jobs:
           check "Testes com falha (de $total)" "$bad" "0"
           if [ -n "$DJI_APP_KEY" ]; then echo "- ✅ Chave da DJI: incluída"; else echo "- ⚠️ Chave da DJI: ainda não cadastrada. O app planeja, mas não conecta ao drone"; fi
           [ $ok = 1 ]
+          FIM_ARQ
+          mkdir -p 'DennysMapper/ferramentas'
+          cat > 'DennysMapper/ferramentas/mapas.sh' <<'FIM_ARQ'
+          #!/bin/bash
+          # Pede blocos reais a cada servidor de mapa usado pelo app. uso: mapas.sh PASTA_DO_PROJETO SAIDA
+          src="$1/app/src/main/kotlin/br/com/dennysmapper/app/OfflineMaps.kt"; out=$2; mkdir -p "$out"
+          echo "## Servidores de mapa"; echo
+          for nome in SATELLITE TERRAIN; do
+            url=$(sed -n "s/.*const val ${nome}_TILES = \"\(.*\)\".*/\1/p" "$src")
+            for zyx in 10/557/375 14/8925/6010; do
+              IFS=/ read -r z y x <<<"$zyx"; u=${url//\{z\}/$z}; u=${u//\{y\}/$y}; u=${u//\{x\}/$x}
+              r=$(curl -sL -m 30 -o "$out/$nome-$z.jpg" -w '%{http_code} %{content_type} %{size_download}' "$u")
+              case "$r" in "200 image/"*) echo "- ✅ $nome zoom $z: $r bytes";; *) echo "- ❌ $nome zoom $z: $r";; esac
+            done
+          done
+          u=$(sed -n 's/.*const val STREETS_URL = "\(.*\)".*/\1/p' "$src")
+          r=$(curl -sL -m 30 -o /dev/null -w '%{http_code}' "$u"); [ "$r" = 200 ] && echo "- ✅ Ruas: $r" || echo "- ❌ Ruas: $r"
+          exit 0
           FIM_ARQ
           mkdir -p 'DennysMapper/ferramentas'
           cat > 'DennysMapper/ferramentas/relatorio.sh' <<'FIM_ARQ'
@@ -4867,7 +5370,7 @@ jobs:
           git config user.name "Dennys Mapper"
           git config user.email "actions@users.noreply.github.com"
           git add DennysMapper
-          git diff --cached --quiet || git commit -qm "Dennys Mapper 0.3.0"
+          git diff --cached --quiet || git commit -qm "Dennys Mapper 0.4.0"
           git push origin HEAD:main
       - name: Compilar e testar
         shell: bash
@@ -4880,12 +5383,16 @@ jobs:
         shell: bash
         run: |
           bash DennysMapper/ferramentas/conferir.sh DennysMapper.apk DennysMapper | tee saida/conferencia.md | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Conferir os servidores de mapa
+        shell: bash
+        run: |
+          bash DennysMapper/ferramentas/mapas.sh DennysMapper saida/mapas | tee saida/mapas.md | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Publicar para baixar
         shell: bash
         run: |
           gh release delete teste --cleanup-tag -y || true
           sleep 3
-          gh release create teste DennysMapper.apk --target main --prerelease --title "Dennys Mapper 0.3.0" --notes "Versao de teste. Ainda nao validada em voo."
+          gh release create teste DennysMapper.apk --target main --prerelease --title "Dennys Mapper 0.4.0" --notes "Versao de teste. Ainda nao validada em voo."
       - uses: actions/upload-artifact@v4
         with:
           name: dennys-mapper-debug
@@ -4901,7 +5408,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p saida
-          echo "0.3.0" > saida/versao.txt
+          echo "0.4.0" > saida/versao.txt
           bash DennysMapper/ferramentas/relatorio.sh saida compilacao
   abrir:
     name: Abrir num celular virtual
@@ -4934,6 +5441,6 @@ jobs:
         shell: bash
         run: |
           mkdir -p abertura
-          echo "0.3.0" > abertura/versao.txt
+          echo "0.4.0" > abertura/versao.txt
           cat abertura/resultado.md >> "$GITHUB_STEP_SUMMARY" || true
           bash DennysMapper/ferramentas/relatorio.sh abertura abertura
