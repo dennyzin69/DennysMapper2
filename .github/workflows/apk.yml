@@ -1,4 +1,4 @@
-name: Dennys Mapper 0.4.0
+name: Dennys Mapper 0.4.1
 on:
   push:
     branches: [main]
@@ -47,7 +47,7 @@ jobs:
           cat > 'DennysMapper/README.md' <<'FIM_ARQ'
           # Dennys Mapper
 
-          Planejamento de mapeamento aéreo para Android, offline, com foco agrícola. Versão 0.4.0.
+          Planejamento de mapeamento aéreo para Android, offline, com foco agrícola. Versão 0.4.1.
 
           > A integração DJI usa a SDK oficial e exige uma App Key (ver `docs/ARQUITETURA.md`). Ela ainda não foi testada com o drone real.
 
@@ -135,7 +135,7 @@ jobs:
                   targetSdk = 35
                   // Cada compilação no GitHub recebe um número maior, para o Android aceitar a atualização por cima.
                   versionCode = 100 + (System.getenv("BUILD_NUMBER")?.toIntOrNull() ?: 0)
-                  versionName = "0.4.0"
+                  versionName = "0.4.1"
 
                   // App Key da DJI: criada em developer.dji.com para o pacote br.com.dennysmapper.
                   // Fica fora do código, na variável de ambiente (ou segredo do GitHub) DJI_APP_KEY.
@@ -659,6 +659,7 @@ jobs:
           import android.widget.ScrollView
           import android.widget.TextView
           import androidx.activity.ComponentActivity
+          import androidx.activity.SystemBarStyle
           import androidx.activity.compose.setContent
           import androidx.activity.enableEdgeToEdge
           import androidx.activity.result.contract.ActivityResultContracts
@@ -674,7 +675,8 @@ jobs:
                   super.onCreate(savedInstanceState)
                   val failure = crashLog.pending()
                   if (failure != null) return showFailure(failure)
-                  enableEdgeToEdge()
+                  val dark = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                  enableEdgeToEdge(dark, dark)
                   // A SDK da DJI usa a localização do aparelho; sem ela o planejamento continua funcionando.
                   if (savedInstanceState == null) permissions.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
                   setContent { MaterialTheme(colorScheme = AppColors) { AppShell() } }
@@ -1146,7 +1148,7 @@ jobs:
 
           @Composable
           fun LayerPicker(base: BaseMap, customTiles: String, onPick: (BaseMap) -> Unit) =
-              ButtonGrid(BaseMap.entries.filter { it != BaseMap.CUSTOM || customTiles.isNotBlank() }) { b, m -> GlassButton(b.label, m, active = b == base) { onPick(b) } }
+              ButtonGrid(BaseMap.entries.filter { it != BaseMap.CUSTOM || customTiles.isNotBlank() }, 3) { b, m -> GlassButton(b.label, m, active = b == base) { onPick(b) } }
 
           @Composable
           fun ScrollScreen(content: @Composable ColumnScope.() -> Unit) = GlassBackdrop {
@@ -4893,7 +4895,7 @@ jobs:
           FIM_ARQ
           mkdir -p 'DennysMapper/docs'
           cat > 'DennysMapper/docs/ARQUITETURA.md' <<'FIM_ARQ'
-          # Arquitetura (versão 0.4.0)
+          # Arquitetura (versão 0.4.1)
 
           ```
           :app ─┬─ :core:planner ─── :core:geo
@@ -4969,6 +4971,8 @@ jobs:
               compileOnly(libs.dji.provided)
               implementation(libs.dji.aircraft)
               runtimeOnly(libs.dji.network)
+              // A SDK usa esta biblioteca ao iniciar, mas não a declara. Sem ela o app fecha com NoClassDefFoundError.
+              runtimeOnly(libs.xcrash)
           }
           FIM_ARQ
           mkdir -p 'DennysMapper/drone/dji/src/main/kotlin/br/com/dennysmapper/drone/dji'
@@ -5285,6 +5289,7 @@ jobs:
           names=$(sed -n "s/^application-label[^:]*:'\(.*\)'$/\1/p" <<<"$info" | sort -u)
           check "Nome em todos os idiomas" "$names" "Dennys Mapper"
           check "Processador" "$(sed -n "s/^native-code: *//p" <<<"$info" | tr -d "'")" "arm64-v8a"
+          check "Biblioteca xCrash, exigida pela DJI" "$(unzip -p "$apk" "classes*.dex" | grep -ac "Lxcrash/ICrashCallback;" | awk '{print ($1>0)?"presente":"ausente"}')" "presente"
           suites=$(find "$root" -path '*test-results*' -name '*.xml' -exec grep -ohE '<testsuite [^>]*' {} +)
           total=$(grep -oE ' tests="[0-9]+"' <<<"$suites" | tr -dc '0-9\n' | awk '{s+=$1} END {print s+0}')
           bad=$(grep -oE ' (failures|errors)="[0-9]+"' <<<"$suites" | tr -dc '0-9\n' | awk '{s+=$1} END {print s+0}')
@@ -5355,6 +5360,7 @@ jobs:
           maplibre = { module = "org.maplibre.gl:android-sdk", version.ref = "maplibre" }
           dji-aircraft = { module = "com.dji:dji-sdk-v5-aircraft", version.ref = "dji" }
           dji-provided = { module = "com.dji:dji-sdk-v5-aircraft-provided", version.ref = "dji" }
+          xcrash = { module = "com.iqiyi.xcrash:xcrash-android-lib", version = "3.1.0" }
           dji-network = { module = "com.dji:dji-sdk-v5-networkImp", version.ref = "dji" }
 
           [plugins]
@@ -5370,7 +5376,7 @@ jobs:
           git config user.name "Dennys Mapper"
           git config user.email "actions@users.noreply.github.com"
           git add DennysMapper
-          git diff --cached --quiet || git commit -qm "Dennys Mapper 0.4.0"
+          git diff --cached --quiet || git commit -qm "Dennys Mapper 0.4.1"
           git push origin HEAD:main
       - name: Compilar e testar
         shell: bash
@@ -5392,7 +5398,7 @@ jobs:
         run: |
           gh release delete teste --cleanup-tag -y || true
           sleep 3
-          gh release create teste DennysMapper.apk --target main --prerelease --title "Dennys Mapper 0.4.0" --notes "Versao de teste. Ainda nao validada em voo."
+          gh release create teste DennysMapper.apk --target main --prerelease --title "Dennys Mapper 0.4.1" --notes "Versao de teste. Ainda nao validada em voo."
       - uses: actions/upload-artifact@v4
         with:
           name: dennys-mapper-debug
@@ -5408,7 +5414,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p saida
-          echo "0.4.0" > saida/versao.txt
+          echo "0.4.1" > saida/versao.txt
           bash DennysMapper/ferramentas/relatorio.sh saida compilacao
   abrir:
     name: Abrir num celular virtual
@@ -5441,6 +5447,6 @@ jobs:
         shell: bash
         run: |
           mkdir -p abertura
-          echo "0.4.0" > abertura/versao.txt
+          echo "0.4.1" > abertura/versao.txt
           cat abertura/resultado.md >> "$GITHUB_STEP_SUMMARY" || true
           bash DennysMapper/ferramentas/relatorio.sh abertura abertura
