@@ -88,6 +88,9 @@ class DrawActions(
 
 class MapHandle {
     var map: MapLibreMap? by mutableStateOf(null)
+    /** O mapa acompanha o drone até alguém arrastar o mapa. */
+    var following by mutableStateOf(false)
+    fun follow(p: GeoPoint) { map?.let { m -> m.easeCamera(CameraUpdateFactory.newLatLngZoom(LatLng(p.lat, p.lon), maxOf(m.cameraPosition.zoom, 16.0)), 250) } }
     fun bounds(): LatLngBounds? = map?.projection?.visibleRegion?.latLngBounds
     fun fit(points: List<GeoPoint>, padding: Int = 120) {
         if (points.isEmpty()) return
@@ -169,6 +172,7 @@ fun MapCanvas(
             m.uiSettings.compassGravity = Gravity.TOP or Gravity.START
             m.uiSettings.setCompassMargins((8 * density).toInt(), (44 * density).toInt(), 0, 0)
             m.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(-14.2, -51.9), 3.4))
+            m.addOnCameraMoveStartedListener { why -> if (why == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) handle.following = false }
             m.addOnMapClickListener { p ->
                 val g = GeoPoint(p.latitude, p.longitude)
                 latestDraw?.tap?.invoke(g) ?: latestTap(g)

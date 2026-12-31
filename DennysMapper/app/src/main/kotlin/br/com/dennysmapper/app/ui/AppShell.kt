@@ -105,7 +105,7 @@ fun AppShell(vm: AppViewModel = viewModel()) {
                 Crossfade(screen, Modifier.weight(1f), label = "tela") { t ->
                     when (t) {
                         Screen.HOME -> HomeScreen(vm, s, d) { to, cam -> camera = cam; go(to) }
-                        Screen.FLY -> FlyScreen(vm, s, d, camera, ::back, { go(Screen.POINTS) }) { go(Screen.PLANS) }
+                        Screen.FLY -> FlyScreen(vm, s, d, camera, ::back) { go(Screen.PLANS) }
                         Screen.PLANS -> PlansScreen(vm, s, ::go)
                         Screen.MAP -> MapsScreen(vm, s) { go(Screen.PLAN) }
                         Screen.PLAN -> MissionsScreen(vm, s) { camera = false; go(it) }

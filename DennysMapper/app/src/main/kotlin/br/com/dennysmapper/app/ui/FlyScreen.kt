@@ -42,7 +42,7 @@ import kotlin.math.roundToInt
 private enum class FlyView(val label: String) { MAP("Mapa"), CAMERA("Câmera"), SPLIT("Dividido") }
 
 @Composable
-fun FlyScreen(vm: AppViewModel, s: UiState, d: DroneState, startOnCamera: Boolean, back: () -> Unit, toPoints: () -> Unit, toMissions: () -> Unit) {
+fun FlyScreen(vm: AppViewModel, s: UiState, d: DroneState, startOnCamera: Boolean, back: () -> Unit, toMissions: () -> Unit) {
     var mode by rememberSaveable { mutableStateOf(if (startOnCamera) FlyView.CAMERA else FlyView.MAP) }
     var base by rememberSaveable { mutableStateOf(BaseMap.best(s.customTiles)) }
     var tools by rememberSaveable { mutableStateOf(false) }
@@ -58,7 +58,8 @@ fun FlyScreen(vm: AppViewModel, s: UiState, d: DroneState, startOnCamera: Boolea
     var swapped by rememberSaveable { mutableStateOf(s.swapView) }
     LaunchedEffect(s.swapView) { if (s.swapView != swapped) { swapped = s.swapView; mode = if (mode == FlyView.CAMERA) FlyView.MAP else FlyView.CAMERA } }
     var centered by rememberSaveable { mutableStateOf(s.centerDrone) }
-    LaunchedEffect(s.centerDrone) { if (s.centerDrone != centered) { centered = s.centerDrone; here?.let { handle.fit(listOf(it)) } } }
+    LaunchedEffect(s.centerDrone) { if (s.centerDrone != centered) { centered = s.centerDrone; handle.following = true } }
+    LaunchedEffect(handle.following, here) { if (handle.following) here?.let { handle.follow(it) } }
     LaunchedEffect(handle.map, s.plan == null) { s.area?.let { handle.fit(it.polygon.outer) } }
 
     // Alerta sonoro só em voo e só quando surge um problema novo.
@@ -100,9 +101,12 @@ fun FlyScreen(vm: AppViewModel, s: UiState, d: DroneState, startOnCamera: Boolea
                 }
             })
             FlightDial(d, here, home, s.phone?.point, Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp))
-            MapButtons(vm, s, base, { base = it }, listOf("Drone" to here, "Controle" to s.phone?.point, "Base H" to home), Modifier.align(Alignment.TopEnd).padding(8.dp)) { p ->
-                if (mode == FlyView.CAMERA) mode = FlyView.MAP
-                handle.fit(listOf(p))
+            // Só centraliza: quem está grande continua grande.
+            val track = if (handle.following) "Parar de seguir" else "Seguir drone"
+            MapButtons(vm, s, base, { base = it }, listOf(track to here, "Controle" to s.phone?.point, "Base H" to home), Modifier.align(Alignment.TopEnd).padding(8.dp), handle.following) { label, p ->
+                val start = label == track && !handle.following
+                if (label != track) handle.fit(listOf(p))
+                handle.following = start
             }
             if (auto) StopButton(Modifier.align(Alignment.TopCenter).padding(top = 10.dp)) { vm.pauseAuto() }
             }
@@ -120,7 +124,6 @@ fun FlyScreen(vm: AppViewModel, s: UiState, d: DroneState, startOnCamera: Boolea
             }
             if (video) GlassButton(if (d.recording) "Parar gravação" else "Gravar", Modifier.fillMaxWidth(), enabled = d.cameraConnected && !auto, color = Danger) { vm.toggleRecording() }
             else GlassButton("Tirar foto", Modifier.fillMaxWidth(), enabled = d.cameraConnected && !auto) { vm.command("Foto enviada") { takePhoto(it) } }
-            if (!auto) CollectPanel(vm, s, d, toPoints)
             GlassButton("Voltar para casa", Modifier.fillMaxWidth(), enabled = d.flying == true, color = Amber) { askReturn = true }
             if (s.guiding) GuidePanel(vm, s)
             else if (s.plan != null && !auto) GlassButton("Pilotar a rota manualmente", Modifier.fillMaxWidth()) { vm.startGuide() }
@@ -160,7 +163,7 @@ private fun TelemetryBar(d: DroneState, here: GeoPoint?, home: GeoPoint?, back: 
     Metric("Sinal", d.signalPercent?.let { "$it%" } ?: "—")
     Metric("Voo", d.flightTimeS?.let { "%d:%02d".format(it / 60, it % 60) } ?: "—")
     Metric("Fotos", if (d.cameraConnected) "${d.photoCount}" else "—")
-    Metric("Cabem", d.photosLeft?.let { "$it fotos" } ?: "—")
+    d.photosLeft?.let { Metric("Cabem", "$it fotos") }
     Metric("Foto", d.camera[CameraSetting.RATIO]?.let(::cameraLabel) ?: "—", color = if (d.camera[CameraSetting.RATIO].let { it == null || it == RATIO_4_3 }) Ink else Amber)
     Metric("Obturador", d.camera[CameraSetting.SHUTTER]?.let(::cameraLabel) ?: "—")
     Metric("ISO", d.camera[CameraSetting.ISO]?.let(::cameraLabel) ?: "—")

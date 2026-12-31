@@ -28,7 +28,7 @@ import br.com.dennysmapper.geo.GeoPoint
 
 /** Dois botões no canto do mapa: camadas e localização. Cada um se expande ao toque e recolhe ao escolher. */
 @Composable
-fun MapButtons(vm: AppViewModel, s: UiState, base: BaseMap, onBase: (BaseMap) -> Unit, places: List<Pair<String, GeoPoint?>>, modifier: Modifier = Modifier, go: (GeoPoint) -> Unit) {
+fun MapButtons(vm: AppViewModel, s: UiState, base: BaseMap, onBase: (BaseMap) -> Unit, places: List<Pair<String, GeoPoint?>>, modifier: Modifier = Modifier, following: Boolean = false, go: (String, GeoPoint) -> Unit) {
     var open by remember { mutableStateOf(0) }
     var askKey by remember { mutableStateOf(false) }
     Column(modifier, horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -36,8 +36,8 @@ fun MapButtons(vm: AppViewModel, s: UiState, base: BaseMap, onBase: (BaseMap) ->
         if (open == 1) BaseMap.entries.forEach { b ->
             GlassButton(b.label, active = b == base) { open = 0; if (b == BaseMap.CUSTOM && s.customTiles.isBlank()) askKey = true else onBase(b) }
         }
-        RoundButton(R.drawable.dennys_target, "Localização", open == 2) { open = if (open == 2) 0 else 2 }
-        if (open == 2) places.forEach { (label, p) -> GlassButton(label, enabled = p != null, color = if (p != null) Ink else Soft) { open = 0; p?.let(go) } }
+        RoundButton(R.drawable.dennys_target, "Localização", open == 2 || following) { open = if (open == 2) 0 else 2 }
+        if (open == 2) places.forEach { (label, p) -> GlassButton(label, enabled = p != null, color = if (p != null) Ink else Soft) { open = 0; p?.let { go(label, it) } } }
     }
     if (askKey) AlertDialog(
         onDismissRequest = { askKey = false },

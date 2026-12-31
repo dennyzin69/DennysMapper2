@@ -1,4 +1,4 @@
-# Arquitetura (versão 0.7.1)
+# Arquitetura (versão 0.7.2)
 
 ```
 :app ─┬─ :core:planner ─── :core:geo

@@ -80,7 +80,7 @@ fun MapsScreen(vm: AppViewModel, s: UiState, toMissions: () -> Unit) {
     PanelLayout(main = {
         MapCanvas(handle, base, s.customTiles, s.areas, s.selectedId, null, Modifier.fillMaxSize(), editor = editor, editingId = s.editingId, picked = picked, draw = actions, phone = s.phone,
             onTap = { p -> vm.select(s.areas.lastOrNull { contains(it.polygon.outer, p) }?.id) })
-        MapButtons(vm, s, base, { base = it }, listOf("Controle" to s.phone?.point, "Talhão" to s.area?.polygon?.outer?.firstOrNull()), Modifier.align(Alignment.TopEnd).padding(8.dp)) { handle.fit(listOf(it)) }
+        MapButtons(vm, s, base, { base = it }, listOf("Controle" to s.phone?.point, "Talhão" to s.area?.polygon?.outer?.firstOrNull()), Modifier.align(Alignment.TopEnd).padding(8.dp)) { _, p -> handle.fit(listOf(p)) }
     }) {
         if (editor != null) {
             DrawingInfo(s, picked)

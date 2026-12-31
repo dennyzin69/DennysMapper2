@@ -26,7 +26,7 @@ fun MissionsScreen(vm: AppViewModel, s: UiState, go: (Screen) -> Unit) {
     LaunchedEffect(handle.map, area?.id, area?.polygon) { handle.fit(area?.polygon?.outer ?: s.areas.flatMap { it.polygon.outer }, 60) }
     PanelLayout(main = {
         MapCanvas(handle, base, s.customTiles, if (area == null) s.areas else listOf(area), area?.id, s.plan, Modifier.fillMaxSize(), coverage = s.coverage, phone = s.phone, done = s.done)
-        MapButtons(vm, s, base, { base = it }, listOf("Controle" to s.phone?.point), Modifier.align(Alignment.TopEnd).padding(8.dp)) { handle.fit(listOf(it)) }
+        MapButtons(vm, s, base, { base = it }, listOf("Controle" to s.phone?.point), Modifier.align(Alignment.TopEnd).padding(8.dp)) { _, p -> handle.fit(listOf(p)) }
     }) {
         if (area == null) Glass(Modifier.fillMaxWidth()) {
             Title("Nenhum talhão aberto")
