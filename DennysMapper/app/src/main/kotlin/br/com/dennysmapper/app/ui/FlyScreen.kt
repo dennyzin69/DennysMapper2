@@ -7,7 +7,7 @@ import android.view.Surface
 import android.view.TextureView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -22,10 +22,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -96,7 +93,7 @@ fun FlyScreen(vm: AppViewModel, s: UiState, d: DroneState, startOnCamera: Boolea
                     else if ((d.gimbalPitch ?: 0.0) < -85) Text("+", color = Mint, style = MaterialTheme.typography.headlineLarge)
                 }
             })
-            FlightDial(d, here, home, s.phone?.point, Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 30.dp))
+            FlightDial(d, here, home, s.phone?.point, Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp))
             if (auto) StopButton(Modifier.align(Alignment.TopCenter).padding(top = 10.dp)) { vm.pauseAuto() }
             }
         }) {
@@ -140,6 +137,12 @@ fun FlyScreen(vm: AppViewModel, s: UiState, d: DroneState, startOnCamera: Boolea
     )
 }
 
+/** O Mini 3 pode dar o alerta de vento sem dizer a velocidade: nesse caso mostra só o alerta. */
+private fun windText(d: DroneState): String {
+    val speed = d.windSpeed?.takeIf { it > 0 || (d.windLevel ?: 0) == 0 }
+    return if (speed != null) num(speed, "m/s") + (d.windFrom?.let { windName(it) } ?: "") else when (d.windLevel) { 2 -> "Muito forte"; 1 -> "Forte"; else -> "—" }
+}
+
 private fun windName(sdk: String) = when (sdk) {
     "NORTH" -> " N"; "NORTH_EAST" -> " NE"; "EAST" -> " L"; "SOUTH_EAST" -> " SE"; "SOUTH" -> " S"; "SOUTH_WEST" -> " SO"; "WEST" -> " O"; "NORTH_WEST" -> " NO"; else -> ""
 }
@@ -155,12 +158,10 @@ private fun TelemetryBar(d: DroneState, here: GeoPoint?, home: GeoPoint?, back: 
     Metric("Conexão", if (d.aircraftConnected) d.aircraftModel ?: "Drone" else if (d.controllerConnected) "Só controle" else "Desconectado", color = if (d.aircraftConnected) Mint else Amber)
     Metric("Drone", d.batteryPercent?.let { "$it%" } ?: "—", color = if ((d.batteryPercent ?: 100) < 30) Danger else Ink)
     Metric("Controle", d.controllerBattery?.let { "$it%" } ?: "—", color = if ((d.controllerBattery ?: 100) < 20) Danger else Ink)
-    Metric("Altura", num(d.heightM, "m"))
-    Metric("Velocidade", num(d.horizontalSpeed, "m/s"))
     Metric("Vertical", num(d.verticalSpeed, "m/s"))
     Metric("Até a decolagem", if (home != null && here != null) "${num(Measure.distanceM(home, here), 0)} m" else "—")
     Metric("Satélites", d.satellites?.toString() ?: "—")
-    Metric("Vento", num(d.windSpeed, "m/s") + (d.windFrom?.let { windName(it) } ?: ""), color = when (d.windLevel) { 2 -> Danger; 1 -> Amber; else -> Ink })
+    Metric("Vento", windText(d), color = when (d.windLevel) { 2 -> Danger; 1 -> Amber; else -> Ink })
     Metric("Sinal", d.signalPercent?.let { "$it%" } ?: "—")
     Metric("Voo", d.flightTimeS?.let { "%d:%02d".format(it / 60, it % 60) } ?: "—")
     Metric("Fotos", if (d.cameraConnected) "${d.photoCount}" else "—")
@@ -170,72 +171,35 @@ private fun TelemetryBar(d: DroneState, here: GeoPoint?, home: GeoPoint?, back: 
     Metric("ISO", d.camera[CameraSetting.ISO]?.let(::cameraLabel) ?: "—")
     Metric("Temp. bateria", num(d.batteryTemperature, "°C", 0))
     Metric("Gimbal", num(d.gimbalPitch, "°", 0))
-    Metric("Rumo", num(d.headingDeg, "°", 0))
     Metric("Modo", d.flightMode ?: "—")
     Metric("Posição", here?.let { "%.5f, %.5f".format(java.util.Locale.US, it.lat, it.lon) } ?: "—")
 }
 
 /**
- * Mapa e câmera em destaque, flutuante ou lado a lado. Cada um fica sempre no mesmo lugar da
- * composição; só mudam o tamanho e a ordem, para o vídeo e o mapa não reiniciarem na troca.
+ * Um dos dois em tela cheia e o outro pequeno, fixo no canto inferior esquerdo; ou lado a lado.
+ * Tocar no pequeno troca os dois. Cada um fica sempre no mesmo lugar da composição; só mudam o
+ * tamanho e a ordem, para o vídeo e o mapa não reiniciarem na troca.
  */
 @Composable
 private fun FlightViews(mode: FlyView, onMode: (FlyView) -> Unit, map: @Composable (Modifier) -> Unit, camera: @Composable (Modifier) -> Unit) = BoxWithConstraints(Modifier.fillMaxSize()) {
     val fullW = maxWidth
     val fullH = maxHeight
     val wide = fullW > fullH
-    var offset by remember { mutableStateOf(Offset(24f, 24f)) }
-    var width by rememberSaveable { mutableStateOf(200f) }
-    var minimized by rememberSaveable { mutableStateOf(false) }
-    val floatW = width.dp.coerceIn(130.dp, max(130f, fullW.value * 0.7f).dp)
+    val smallW = (fullW * 0.28f).coerceIn(100.dp, 210.dp)
 
     @Composable
     fun Pane(isMap: Boolean, content: @Composable (Modifier) -> Unit) {
-        val floating = (mode == FlyView.MAP && !isMap) || (mode == FlyView.CAMERA && isMap)
+        val small = (mode == FlyView.MAP && !isMap) || (mode == FlyView.CAMERA && isMap)
         val place = when {
-            floating -> Modifier.zIndex(1f).offset {
-                IntOffset(
-                    offset.x.coerceIn(0f, max(0f, (fullW - floatW).toPx())).roundToInt(),
-                    offset.y.coerceIn(0f, max(0f, (fullH - 90.dp).toPx())).roundToInt(),
-                )
-            }.width(floatW)
+            small -> Modifier.zIndex(1f).align(Alignment.BottomStart).padding(8.dp).width(smallW).height(smallW * 0.75f)
             mode == FlyView.SPLIT && wide -> Modifier.offset(x = if (isMap) fullW / 2 else 0.dp).width(fullW / 2).fillMaxHeight()
             mode == FlyView.SPLIT -> Modifier.offset(y = if (isMap) fullH / 2 else 0.dp).fillMaxWidth().height(fullH / 2)
             else -> Modifier.fillMaxSize()
         }
-        val shape = RoundedCornerShape(if (floating) 16.dp else 0.dp)
-        Column(place.clip(shape).then(if (floating) Modifier.border(1.dp, Color(0x66FFFFFF), shape) else Modifier)) {
-            if (floating) Row(
-                Modifier.fillMaxWidth().background(Color(0xF0151C20)).pointerInput(fullW, fullH, floatW) {
-                    detectDragGestures { change, drag ->
-                        change.consume()
-                        offset = Offset(
-                            (offset.x + drag.x).coerceIn(0f, max(0f, (fullW - floatW).toPx())),
-                            (offset.y + drag.y).coerceIn(0f, max(0f, (fullH - 90.dp).toPx())),
-                        )
-                    }
-                },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                TextButton(onClick = { onMode(if (isMap) FlyView.MAP else FlyView.CAMERA) }) { Text(if (isMap) "Mapa" else "Câmera") }
-                Spacer(Modifier.weight(1f))
-                TextButton(onClick = { minimized = !minimized }) { Text(if (minimized) "+" else "–") }
-            }
-            Box(
-                when {
-                    !floating -> Modifier.fillMaxWidth().weight(1f)
-                    minimized -> Modifier.fillMaxWidth().height(0.dp)
-                    else -> Modifier.fillMaxWidth().height(floatW * 0.62f)
-                }
-            ) {
-                content(Modifier.fillMaxSize())
-                // Canto de redimensionar.
-                if (floating && !minimized) Box(
-                    Modifier.align(Alignment.BottomEnd).size(44.dp).pointerInput(fullW) {
-                        detectDragGestures { change, drag -> change.consume(); width = (width + drag.x.toDp().value).coerceIn(130f, max(130f, fullW.value * 0.7f)) }
-                    }, contentAlignment = Alignment.BottomEnd,
-                ) { Text("⤡", color = Ink, modifier = Modifier.padding(8.dp)) }
-            }
+        val shape = RoundedCornerShape(if (small) 14.dp else 0.dp)
+        Box(place.clip(shape).then(if (small) Modifier.border(1.dp, Color(0x88FFFFFF), shape) else Modifier)) {
+            content(Modifier.fillMaxSize())
+            if (small) Box(Modifier.fillMaxSize().clickable { onMode(if (isMap) FlyView.MAP else FlyView.CAMERA) })
         }
     }
 

@@ -46,8 +46,8 @@ private fun bearing(from: GeoPoint, to: GeoPoint): Float? = runCatching {
 @Composable
 fun FlightDial(d: DroneState, here: GeoPoint?, home: GeoPoint?, phone: GeoPoint?, modifier: Modifier = Modifier) {
     val heading = d.headingDeg?.toFloat()
-    Row(modifier.background(Color(0xA811181C), RoundedCornerShape(20.dp)).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Canvas(Modifier.size(116.dp)) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Canvas(Modifier.size(112.dp)) {
             val c = Offset(size.width / 2, size.height / 2)
             val outer = size.minDimension / 2
             val inner = outer * 0.62f
@@ -93,13 +93,10 @@ fun FlightDial(d: DroneState, here: GeoPoint?, home: GeoPoint?, phone: GeoPoint?
                 text("H", p, android.graphics.Color.WHITE, outer * 0.19f, true)
             }
         }
-        Column(Modifier.padding(start = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            fun deg(v: Double?) = v?.let { "${it.roundToInt()}°" } ?: "—"
-            Text("${deg(d.headingDeg)} ${d.headingDeg?.let { listOf("N", "NE", "L", "SE", "S", "SO", "O", "NO")[((it + 22.5) / 45).toInt() % 8] } ?: ""}", color = Ink, style = MaterialTheme.typography.titleMedium)
-            Text("Frente ${deg(d.pitchDeg)}", color = Soft, style = MaterialTheme.typography.labelSmall)
-            Text("Lado ${deg(d.rollDeg)}", color = Soft, style = MaterialTheme.typography.labelSmall)
-            Text(num(d.horizontalSpeed, "m/s"), color = Ink, style = MaterialTheme.typography.labelLarge)
-            Text(num(d.heightM, "m"), color = Ink, style = MaterialTheme.typography.labelLarge)
+        val side = d.headingDeg?.let { "${it.roundToInt()}° " + listOf("N", "NE", "L", "SE", "S", "SO", "O", "NO")[((it + 22.5) / 45).toInt() % 8] } ?: "—"
+        Column(Modifier.padding(top = 4.dp).background(Color(0xC811181C), RoundedCornerShape(12.dp)).padding(horizontal = 10.dp, vertical = 3.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(side, color = Ink, style = MaterialTheme.typography.labelLarge)
+            Text("${num(d.heightM, "m")}  ·  ${num(d.horizontalSpeed, "m/s")}", color = Ink, style = MaterialTheme.typography.labelLarge, maxLines = 1)
         }
     }
 }

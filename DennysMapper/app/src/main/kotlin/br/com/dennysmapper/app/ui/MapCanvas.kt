@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PointF
 import android.graphics.RectF
+import android.view.Gravity
 import android.view.MotionEvent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -163,6 +164,8 @@ fun MapCanvas(
     LaunchedEffect(view) {
         view.getMapAsync { m ->
             m.uiSettings.isTiltGesturesEnabled = false
+            // Embaixo ficam a janela pequena, a bússola e o botão do painel.
+            m.uiSettings.attributionGravity = Gravity.TOP or Gravity.START
             m.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(-14.2, -51.9), 3.4))
             m.addOnMapClickListener { p ->
                 val g = GeoPoint(p.latitude, p.longitude)
