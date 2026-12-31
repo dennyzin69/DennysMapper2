@@ -139,7 +139,7 @@ fun <T> ButtonGrid(items: List<T>, columns: Int = 2, button: @Composable (T, Mod
 
 @Composable
 fun LayerPicker(base: BaseMap, customTiles: String, onPick: (BaseMap) -> Unit) =
-    ButtonGrid(BaseMap.entries.filter { it != BaseMap.CUSTOM || customTiles.isNotBlank() }) { b, m -> GlassButton(b.label, m, active = b == base) { onPick(b) } }
+    ButtonGrid(BaseMap.entries.filter { it != BaseMap.CUSTOM || customTiles.isNotBlank() }, 3) { b, m -> GlassButton(b.label, m, active = b == base) { onPick(b) } }
 
 @Composable
 fun ScrollScreen(content: @Composable ColumnScope.() -> Unit) = GlassBackdrop {

@@ -11,6 +11,7 @@ check "Versão" "$(sed -n "s/^package:.*versionName='\([^']*\)'.*/\1/p" <<<"$inf
 names=$(sed -n "s/^application-label[^:]*:'\(.*\)'$/\1/p" <<<"$info" | sort -u)
 check "Nome em todos os idiomas" "$names" "Dennys Mapper"
 check "Processador" "$(sed -n "s/^native-code: *//p" <<<"$info" | tr -d "'")" "arm64-v8a"
+check "Biblioteca xCrash, exigida pela DJI" "$(unzip -p "$apk" "classes*.dex" | grep -ac "Lxcrash/ICrashCallback;" | awk '{print ($1>0)?"presente":"ausente"}')" "presente"
 suites=$(find "$root" -path '*test-results*' -name '*.xml' -exec grep -ohE '<testsuite [^>]*' {} +)
 total=$(grep -oE ' tests="[0-9]+"' <<<"$suites" | tr -dc '0-9\n' | awk '{s+=$1} END {print s+0}')
 bad=$(grep -oE ' (failures|errors)="[0-9]+"' <<<"$suites" | tr -dc '0-9\n' | awk '{s+=$1} END {print s+0}')

@@ -20,4 +20,6 @@ dependencies {
     compileOnly(libs.dji.provided)
     implementation(libs.dji.aircraft)
     runtimeOnly(libs.dji.network)
+    // A SDK usa esta biblioteca ao iniciar, mas não a declara. Sem ela o app fecha com NoClassDefFoundError.
+    runtimeOnly(libs.xcrash)
 }

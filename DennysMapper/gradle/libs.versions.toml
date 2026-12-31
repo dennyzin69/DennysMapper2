@@ -25,6 +25,7 @@ coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", ve
 maplibre = { module = "org.maplibre.gl:android-sdk", version.ref = "maplibre" }
 dji-aircraft = { module = "com.dji:dji-sdk-v5-aircraft", version.ref = "dji" }
 dji-provided = { module = "com.dji:dji-sdk-v5-aircraft-provided", version.ref = "dji" }
+xcrash = { module = "com.iqiyi.xcrash:xcrash-android-lib", version = "3.1.0" }
 dji-network = { module = "com.dji:dji-sdk-v5-networkImp", version.ref = "dji" }
 
 [plugins]

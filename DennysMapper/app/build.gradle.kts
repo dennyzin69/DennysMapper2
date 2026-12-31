@@ -23,7 +23,7 @@ android {
         targetSdk = 35
         // Cada compilação no GitHub recebe um número maior, para o Android aceitar a atualização por cima.
         versionCode = 100 + (System.getenv("BUILD_NUMBER")?.toIntOrNull() ?: 0)
-        versionName = "0.4.0"
+        versionName = "0.4.1"
 
         // App Key da DJI: criada em developer.dji.com para o pacote br.com.dennysmapper.
         // Fica fora do código, na variável de ambiente (ou segredo do GitHub) DJI_APP_KEY.
