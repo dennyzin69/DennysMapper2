@@ -17,6 +17,9 @@ total=$(grep -oE ' tests="[0-9]+"' <<<"$suites" | tr -dc '0-9\n' | awk '{s+=$1} 
 bad=$(grep -oE ' (failures|errors)="[0-9]+"' <<<"$suites" | tr -dc '0-9\n' | awk '{s+=$1} END {print s+0}')
 check "Testes com falha (de $total)" "$bad" "0"
 if [ -n "$DJI_APP_KEY" ]; then echo "- ✅ Chave da DJI: incluída"; else echo "- ⚠️ Chave da DJI: ainda não cadastrada. O app planeja, mas não conecta ao drone"; fi
+# As rotinas do init rodam em paralelo: o que elas usam precisa existir antes, senão o app fecha ao abrir em alguns aparelhos.
+late=$(awk '/^    init \{/{i=1} i && /^    (private )?(val|var) / && !/get\(\)/' "$root/app/src/main/kotlin/br/com/dennysmapper/app/AppViewModel.kt" | wc -l)
+check "Variáveis criadas depois do início" "$((late))" "0"
 signer=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
 got=$("$signer" verify --print-certs "$apk" | sed -n "s/.*certificate SHA-256 digest: //p" | head -1)
 want=$(keytool -list -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey 2>/dev/null | sed -n "s/.*SHA256: //p" | head -1 | tr -d ':' | tr 'A-F' 'a-f')
