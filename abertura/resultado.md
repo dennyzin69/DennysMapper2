@@ -1,6 +1,6 @@
 ## Teste de abertura
 
-- ✅ Abertura
+- ❌ Abertura: o app fechou
 - ⚠️ Aberto sem a SDK da DJI, incompatível com o celular virtual
 - ✅ Retrato: Início
 - ✅ Retrato: Planos de voo
@@ -14,4 +14,4 @@
 - ✅ Horizontal: Câmera
 - ✅ Horizontal: Voo no mapa
 - ✅ Horizontal: Ajustes
-- ❌ Segunda abertura: o app fechou
+- ✅ Segunda abertura
