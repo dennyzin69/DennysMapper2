@@ -6,6 +6,7 @@
 - ✅ Retrato: Planos de voo
 - ✅ Retrato: Criar voo
 - ✅ Retrato: Câmera
+- ✅ Retrato: Bússola e missão
 - ✅ Retrato: Voo no mapa
 - ✅ Retrato: Coletar pontos
 - ✅ Retrato: Ajustes
@@ -13,6 +14,7 @@
 - ✅ Horizontal: Planos de voo
 - ✅ Horizontal: Criar voo
 - ✅ Horizontal: Câmera
+- ✅ Horizontal: Bússola e missão
 - ✅ Horizontal: Voo no mapa
 - ✅ Horizontal: Coletar pontos
 - ✅ Horizontal: Ajustes
