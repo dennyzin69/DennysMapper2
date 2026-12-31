@@ -44,6 +44,25 @@ object Gis {
         else -> throw GisFormatException("Formato não reconhecido: $fileName")
     }
 
+    fun load(input: InputStream): ByteArray = input.readLimited()
+
+    /** Usa o nome; se ele não ajudar, como em arquivos vindos do WhatsApp, olha o conteúdo. */
+    fun detect(fileName: String, bytes: ByteArray): GisFormat {
+        if (fileName.lowercase().endsWith(".shp")) return formatOf(fileName)
+        if (bytes.size > 3 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte()) {
+            val names = unzip(bytes) { true }.keys.map { it.lowercase() }
+            if (names.any { it.endsWith(".shp") }) return GisFormat.SHP_ZIP
+            if (names.any { it.endsWith(".kml") }) return GisFormat.KMZ
+        }
+        val head = String(bytes, 0, minOf(bytes.size, 4096), Charsets.UTF_8).trimStart('\uFEFF', ' ', '\n', '\r', '\t').lowercase()
+        return when {
+            head.startsWith("{") -> GisFormat.GEOJSON
+            head.startsWith("<") && "<gpx" in head -> GisFormat.GPX
+            head.startsWith("<") && ("<kml" in head || "<document" in head || "<placemark" in head) -> GisFormat.KML
+            else -> formatOf(fileName)
+        }
+    }
+
     fun read(format: GisFormat, input: InputStream): GisData {
         val bytes = input.readLimited()
         return try {

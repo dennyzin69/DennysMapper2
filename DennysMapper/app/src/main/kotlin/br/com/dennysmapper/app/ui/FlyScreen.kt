@@ -53,6 +53,12 @@ fun FlyScreen(vm: AppViewModel, s: UiState, d: DroneState, startOnCamera: Boolea
 
     val home = if (d.homeLat != null && d.homeLon != null) GeoPoint(d.homeLat!!, d.homeLon!!) else null
     val auto = s.auto.phase.active
+    LaunchedEffect(s.customTiles) { if (s.customTiles.isNotBlank()) base = BaseMap.CUSTOM else if (base == BaseMap.CUSTOM) base = BaseMap.SATELLITE }
+    // Pedidos vindos dos botões do controle.
+    var swapped by rememberSaveable { mutableStateOf(s.swapView) }
+    LaunchedEffect(s.swapView) { if (s.swapView != swapped) { swapped = s.swapView; mode = if (mode == FlyView.CAMERA) FlyView.MAP else FlyView.CAMERA } }
+    var centered by rememberSaveable { mutableStateOf(s.centerDrone) }
+    LaunchedEffect(s.centerDrone) { if (s.centerDrone != centered) { centered = s.centerDrone; here?.let { handle.fit(listOf(it)) } } }
     LaunchedEffect(handle.map, s.plan == null) { s.area?.let { handle.fit(it.polygon.outer) } }
 
     // Alerta sonoro só em voo e só quando surge um problema novo.
@@ -94,6 +100,10 @@ fun FlyScreen(vm: AppViewModel, s: UiState, d: DroneState, startOnCamera: Boolea
                 }
             })
             FlightDial(d, here, home, s.phone?.point, Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp))
+            MapButtons(vm, s, base, { base = it }, listOf("Drone" to here, "Controle" to s.phone?.point, "Base H" to home), Modifier.align(Alignment.TopEnd).padding(8.dp)) { p ->
+                if (mode == FlyView.CAMERA) mode = FlyView.MAP
+                handle.fit(listOf(p))
+            }
             if (auto) StopButton(Modifier.align(Alignment.TopCenter).padding(top = 10.dp)) { vm.pauseAuto() }
             }
         }) {
@@ -103,23 +113,19 @@ fun FlyScreen(vm: AppViewModel, s: UiState, d: DroneState, startOnCamera: Boolea
                 s.blockers.forEach { Text(it.message, color = Ink) }
             }
             ButtonGrid(FlyView.entries, 3) { v, m -> GlassButton(v.label, m, active = v == mode) { mode = v } }
+            val video = d.videoMode == true || d.recording
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GlassButton("Foto", Modifier.weight(1f), enabled = d.cameraConnected && !d.recording && !auto) { vm.command("Foto enviada") { takePhoto(it) } }
-                GlassButton(if (d.recording) "Parar vídeo" else "Gravar", Modifier.weight(1f), enabled = d.cameraConnected && !auto, active = d.recording) { val on = !d.recording; vm.command(if (on) "Gravando" else "Gravação encerrada") { setRecording(on, it) } }
+                GlassButton("Foto", Modifier.weight(1f), enabled = d.cameraConnected && !d.recording && !auto, active = !video) { vm.setVideoMode(false) }
+                GlassButton("Vídeo", Modifier.weight(1f), enabled = d.cameraConnected && !auto, active = video) { vm.setVideoMode(true) }
             }
+            if (video) GlassButton(if (d.recording) "Parar gravação" else "Gravar", Modifier.fillMaxWidth(), enabled = d.cameraConnected && !auto, color = Danger) { vm.toggleRecording() }
+            else GlassButton("Tirar foto", Modifier.fillMaxWidth(), enabled = d.cameraConnected && !auto) { vm.command("Foto enviada") { takePhoto(it) } }
             if (!auto) CollectPanel(vm, s, d, toPoints)
             GlassButton("Voltar para casa", Modifier.fillMaxWidth(), enabled = d.flying == true, color = Amber) { askReturn = true }
             if (s.guiding) GuidePanel(vm, s)
             else if (s.plan != null && !auto) GlassButton("Pilotar a rota manualmente", Modifier.fillMaxWidth()) { vm.startGuide() }
             GlassButton(if (tools) "Recolher câmera e gimbal" else "Câmera e gimbal", Modifier.fillMaxWidth()) { tools = !tools }
             if (tools && !auto) CameraTools(vm, s, d)
-            Title("Mapa")
-            LayerPicker(base, s.customTiles) { base = it }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GlassButton("Drone", Modifier.weight(1f), enabled = here != null) { here?.let { handle.fit(listOf(it)) } }
-                GlassButton("Eu", Modifier.weight(1f), enabled = s.phone != null) { s.phone?.let { handle.fit(listOf(it.point)) } }
-                GlassButton("Base H", Modifier.weight(1f), enabled = home != null) { home?.let { handle.fit(listOf(it)) } }
-            }
         }
     }
 
@@ -137,16 +143,6 @@ fun FlyScreen(vm: AppViewModel, s: UiState, d: DroneState, startOnCamera: Boolea
     )
 }
 
-/** O Mini 3 pode dar o alerta de vento sem dizer a velocidade: nesse caso mostra só o alerta. */
-private fun windText(d: DroneState): String {
-    val speed = d.windSpeed?.takeIf { it > 0 || (d.windLevel ?: 0) == 0 }
-    return if (speed != null) num(speed, "m/s") + (d.windFrom?.let { windName(it) } ?: "") else when (d.windLevel) { 2 -> "Muito forte"; 1 -> "Forte"; else -> "—" }
-}
-
-private fun windName(sdk: String) = when (sdk) {
-    "NORTH" -> " N"; "NORTH_EAST" -> " NE"; "EAST" -> " L"; "SOUTH_EAST" -> " SE"; "SOUTH" -> " S"; "SOUTH_WEST" -> " SO"; "WEST" -> " O"; "NORTH_WEST" -> " NO"; else -> ""
-}
-
 /** Uma linha só, para sobrar altura na horizontal. Desliza para o lado quando não couber. */
 @Composable
 private fun TelemetryBar(d: DroneState, here: GeoPoint?, home: GeoPoint?, back: () -> Unit) = Row(
@@ -161,7 +157,6 @@ private fun TelemetryBar(d: DroneState, here: GeoPoint?, home: GeoPoint?, back: 
     Metric("Vertical", num(d.verticalSpeed, "m/s"))
     Metric("Até a decolagem", if (home != null && here != null) "${num(Measure.distanceM(home, here), 0)} m" else "—")
     Metric("Satélites", d.satellites?.toString() ?: "—")
-    Metric("Vento", windText(d), color = when (d.windLevel) { 2 -> Danger; 1 -> Amber; else -> Ink })
     Metric("Sinal", d.signalPercent?.let { "$it%" } ?: "—")
     Metric("Voo", d.flightTimeS?.let { "%d:%02d".format(it / 60, it % 60) } ?: "—")
     Metric("Fotos", if (d.cameraConnected) "${d.photoCount}" else "—")
@@ -247,7 +242,7 @@ private fun GuidePanel(vm: AppViewModel, s: UiState) = Glass(Modifier.fillMaxWid
 
 /** Vídeo real da SDK, desenhado direto na superfície. */
 @Composable
-private fun CameraView(drone: DroneLink, modifier: Modifier) = AndroidView(
+fun CameraView(drone: DroneLink, modifier: Modifier) = AndroidView(
     factory = { context ->
         TextureView(context).apply {
             surfaceTextureListener = object : TextureView.SurfaceTextureListener {

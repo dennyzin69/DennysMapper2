@@ -1,11 +1,9 @@
 package br.com.dennysmapper.app.ui
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import br.com.dennysmapper.app.AppViewModel
 import br.com.dennysmapper.app.BuildConfig
@@ -38,7 +36,7 @@ fun SettingsScreen(vm: AppViewModel, s: UiState, d: DroneState) = ScrollScreen {
         Title("Como conectar")
         Text(
             "1. Force a parada do DJI Fly: só um app por vez usa o controle.\n2. Ligue o controle e depois o drone. Mini 3 usa RC-N1; Mini 4 Pro usa RC-N2 ou RC-N3. Controles com tela não funcionam.\n3. Conecte o celular ao controle pelo cabo.\n" +
-                "4. Quando o Android perguntar, escolha Dennys Mapper.\n5. Na primeira vez, deixe a internet ligada para registrar a SDK na DJI.",
+                "4. Quando o Android perguntar, escolha SkyMap.\n5. Na primeira vez, deixe a internet ligada para registrar a SDK na DJI.",
             color = Soft, modifier = Modifier.padding(top = 8.dp),
         )
     }
@@ -61,15 +59,9 @@ fun SettingsScreen(vm: AppViewModel, s: UiState, d: DroneState) = ScrollScreen {
     }
     Glass(Modifier.fillMaxWidth()) {
         Title("Satélite HD")
-        Text("O satélite incluído mostra 10 m por ponto e fica borrado de perto. Para ver árvores e carreadores, use a imagem da Esri com uma chave gratuita:", color = Soft, modifier = Modifier.padding(top = 8.dp))
-        Text("1. Crie a conta em location.arcgis.com.\n2. Em Developer credentials, crie uma API key com o privilégio Basemaps.\n3. Cole a chave aqui.", color = Ink, modifier = Modifier.padding(vertical = 8.dp))
-        val uri = LocalUriHandler.current
-        GlassButton("Abrir o site da Esri", Modifier.padding(bottom = 8.dp)) { runCatching { uri.openUri("https://location.arcgis.com/") } }
-        Text("Também aceita chave do MapTiler ou um endereço XYZ. Precisa de internet.", color = Soft, style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
-        var url by remember(s.customTiles) { mutableStateOf(s.customTiles) }
-        OutlinedTextField(url, { url = it }, label = { Text("Chave ou endereço") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        GlassButton("Salvar fonte", Modifier.padding(top = 10.dp)) { vm.setTiles(url) }
+        HdSetup(vm, s)
     }
+    RcPanel(vm, s)
     CalibrationPanel(vm, d)
     SoundPanel(vm, s)
     Glass(Modifier.fillMaxWidth()) {
@@ -85,6 +77,6 @@ fun SettingsScreen(vm: AppViewModel, s: UiState, d: DroneState) = ScrollScreen {
             androidx.compose.material3.Switch(checked = s.landscape, onCheckedChange = vm::setLandscape)
         }
     }
-    Text("Dennys Mapper ${BuildConfig.VERSION_NAME} · compilação ${BuildConfig.VERSION_CODE}", color = Soft)
+    Text("SkyMap ${BuildConfig.VERSION_NAME} · compilação ${BuildConfig.VERSION_CODE}", color = Soft)
     Text("Mapas não mostram zonas de restrição aérea. Consulte o DECEA antes de voar.", color = Amber)
 }

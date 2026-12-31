@@ -166,6 +166,8 @@ fun MapCanvas(
             m.uiSettings.isTiltGesturesEnabled = false
             // Embaixo ficam a janela pequena, a bússola e o botão do painel.
             m.uiSettings.attributionGravity = Gravity.TOP or Gravity.START
+            m.uiSettings.compassGravity = Gravity.TOP or Gravity.START
+            m.uiSettings.setCompassMargins((8 * density).toInt(), (44 * density).toInt(), 0, 0)
             m.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(-14.2, -51.9), 3.4))
             m.addOnMapClickListener { p ->
                 val g = GeoPoint(p.latitude, p.longitude)

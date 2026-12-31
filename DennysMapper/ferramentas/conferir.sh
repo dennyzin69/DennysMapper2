@@ -9,7 +9,7 @@ check "Pacote" "$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" <<<"$info")" "br.
 want=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' "$root/app/build.gradle.kts")
 check "Versão" "$(sed -n "s/^package:.*versionName='\([^']*\)'.*/\1/p" <<<"$info")" "$want"
 names=$(sed -n "s/^application-label[^:]*:'\(.*\)'$/\1/p" <<<"$info" | sort -u)
-check "Nome em todos os idiomas" "$names" "Dennys Mapper"
+check "Nome em todos os idiomas" "$names" "SkyMap"
 check "Processador" "$(sed -n "s/^native-code: *//p" <<<"$info" | tr -d "'")" "arm64-v8a"
 check "Biblioteca xCrash, exigida pela DJI" "$(unzip -p "$apk" "classes*.dex" | grep -ac "Lxcrash/ICrashCallback;" | awk '{print ($1>0)?"presente":"ausente"}')" "presente"
 suites=$(find "$root" -path '*test-results*' -name '*.xml' -exec grep -ohE '<testsuite [^>]*' {} +)

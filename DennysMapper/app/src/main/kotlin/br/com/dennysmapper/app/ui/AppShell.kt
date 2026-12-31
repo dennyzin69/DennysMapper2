@@ -27,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -39,15 +40,15 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
+import br.com.dennysmapper.app.App
 import br.com.dennysmapper.app.AppViewModel
-import br.com.dennysmapper.app.BaseMap
 import br.com.dennysmapper.app.R
 import br.com.dennysmapper.app.UiState
 import br.com.dennysmapper.drone.DroneState
 import br.com.dennysmapper.drone.SdkPhase
 import kotlinx.coroutines.delay
 
-enum class Screen(val title: String) { HOME("Início"), FLY("Voo"), PLANS("Planos de voo"), MAP("Mapa"), PLAN("Plano de voo"), SETTINGS("Ajustes"), POINTS("Pontos coletados") }
+enum class Screen(val title: String) { HOME("Início"), FLY("Voo"), PLANS("Planos de voo"), MAP("Mapa"), PLAN("Plano de voo"), SETTINGS("Ajustes"), POINTS("Coletar pontos") }
 
 @Composable
 fun AppShell(vm: AppViewModel = viewModel()) {
@@ -63,6 +64,12 @@ fun AppShell(vm: AppViewModel = viewModel()) {
     }
     fun back() { if (stack.size > 1) stack = ArrayList(stack.dropLast(1)) }
     BackHandler(stack.size > 1) { back() }
+
+    // Arquivo aberto a partir de outro app.
+    val context = LocalContext.current
+    val incoming = (context.applicationContext as App).incoming
+    val file by incoming.collectAsState()
+    LaunchedEffect(file) { file?.let { incoming.value = null; vm.importFile(it); go(Screen.PLANS) } }
 
     val view = LocalView.current
     LaunchedEffect(screen, s.auto.phase.active) { view.keepScreenOn = screen == Screen.FLY || s.auto.phase.active }
@@ -103,7 +110,7 @@ fun AppShell(vm: AppViewModel = viewModel()) {
                         Screen.MAP -> MapsScreen(vm, s) { go(Screen.PLAN) }
                         Screen.PLAN -> MissionsScreen(vm, s) { camera = false; go(it) }
                         Screen.SETTINGS -> SettingsScreen(vm, s, d)
-                        Screen.POINTS -> PointsScreen(vm, s) { go(Screen.PLAN) }
+                        Screen.POINTS -> PointsScreen(vm, s, d) { go(Screen.PLAN) }
                     }
                 }
             }
@@ -163,10 +170,6 @@ fun <T> ButtonGrid(items: List<T>, columns: Int = 2, button: @Composable (T, Mod
 }
 
 @Composable
-fun LayerPicker(base: BaseMap, customTiles: String, onPick: (BaseMap) -> Unit) =
-    ButtonGrid(BaseMap.entries.filter { it != BaseMap.CUSTOM || customTiles.isNotBlank() }, 3) { b, m -> GlassButton(b.label, m, active = b == base) { onPick(b) } }
-
-@Composable
 fun ScrollScreen(content: @Composable ColumnScope.() -> Unit) = GlassBackdrop {
     Column(
         Modifier.align(Alignment.TopCenter).widthIn(max = 640.dp).fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -184,11 +187,15 @@ fun connectionText(d: DroneState) = when {
 
 @Composable
 private fun HomeScreen(vm: AppViewModel, s: UiState, d: DroneState, go: (Screen, Boolean) -> Unit) = ScrollScreen {
-    Text("Dennys Mapper", style = MaterialTheme.typography.headlineMedium, color = Ink)
-    HomeCard("Câmera", if (d.aircraftConnected) "Imagem ao vivo e voo" else "Conecte o drone para ver a imagem", R.drawable.dennys_fly) { go(Screen.FLY, true) }
-    HomeCard("Planos de voo", if (s.areas.isEmpty()) "Crie o primeiro talhão" else "${s.areas.size} talhões por cliente", R.drawable.dennys_missions) { go(Screen.PLANS, false) }
-    if (s.spots.isNotEmpty()) HomeCard("Pontos coletados", "${s.spots.size} pontos para exportar ou virar talhão", R.drawable.dennys_map) { go(Screen.POINTS, false) }
-    HomeCard("Ajustes", "Conexão, calibração, voz e limites", R.drawable.dennys_settings) { go(Screen.SETTINGS, false) }
+    Text("SkyMap", style = MaterialTheme.typography.headlineMedium, color = Ink)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        HomeCard("Câmera", if (d.aircraftConnected) "Ao vivo e voo" else "Drone desconectado", R.drawable.dennys_fly, Modifier.weight(1f)) { go(Screen.FLY, true) }
+        HomeCard("Planos de voo", if (s.areas.isEmpty()) "Criar ou importar" else "${s.areas.size} talhões", R.drawable.dennys_missions, Modifier.weight(1f)) { go(Screen.PLANS, false) }
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        HomeCard("Coletar pontos", if (s.spots.isEmpty()) "Marcar com o drone" else "${s.spots.size} pontos", R.drawable.dennys_pin, Modifier.weight(1f)) { go(Screen.POINTS, false) }
+        HomeCard("Ajustes", "Botões, voz e mapa", R.drawable.dennys_settings, Modifier.weight(1f)) { go(Screen.SETTINGS, false) }
+    }
     s.sessions.values.forEach { x ->
         Glass(Modifier.fillMaxWidth().clickable { vm.select(x.area.id); go(Screen.FLY, false) }) {
             Title("Continuar ${x.area.name}")
@@ -205,12 +212,8 @@ private fun HomeScreen(vm: AppViewModel, s: UiState, d: DroneState, go: (Screen,
 }
 
 @Composable
-private fun HomeCard(title: String, detail: String, @DrawableRes icon: Int, onClick: () -> Unit) = Glass(Modifier.fillMaxWidth().clickable(onClick = onClick), padding = 18.dp) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(painterResource(icon), contentDescription = null, tint = Mint, modifier = Modifier.size(34.dp))
-        Column(Modifier.padding(start = 16.dp).weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleLarge, color = Ink)
-            Text(detail, color = Soft)
-        }
-    }
+private fun HomeCard(title: String, detail: String, @DrawableRes icon: Int, modifier: Modifier, onClick: () -> Unit) = Glass(modifier.clickable(onClick = onClick), padding = 16.dp) {
+    Icon(painterResource(icon), contentDescription = null, tint = Mint, modifier = Modifier.size(34.dp))
+    Text(title, style = MaterialTheme.typography.titleMedium, color = Ink, modifier = Modifier.padding(top = 10.dp), maxLines = 1)
+    Text(detail, color = Soft, style = MaterialTheme.typography.bodySmall, maxLines = 1)
 }

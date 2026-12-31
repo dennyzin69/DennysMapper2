@@ -9,6 +9,7 @@ enum class Sound(val label: String, val sample: String, val initial: Int = 100) 
     PROGRESS("Andamento da missão", "Metade da missão concluída"),
     RETURN("Drone voltando para casa", "Drone voltando para casa"),
     FLIGHT("Decolagem e pouso", "Decolando"),
+    MOTORS("Motores ligados e desligados", "Motores ligados"),
     PHOTO("Som de foto", ""),
     BATTERY("Bateria do drone e do controle", "Bateria do drone em 30 por cento"),
     WIND("Alerta de vento", "Alerta de vento forte"),
@@ -67,6 +68,8 @@ class Announcer {
         if (auto.phase == AutoPhase.FLYING && !half && auto.total >= 10 && auto.photos * 2 >= auto.total) { half = true; say(Sound.PROGRESS, "Metade da missão concluída") }
 
         // Voo
+        if (old.motorsOn == false && now.motorsOn == true) say(Sound.MOTORS, "Motores ligados")
+        if (old.motorsOn == true && now.motorsOn == false) say(Sound.MOTORS, "Motores desligados")
         if (old.flying == false && now.flying == true && auto.phase != AutoPhase.TAKEOFF) say(Sound.FLIGHT, "Drone no ar")
         if (old.flying == true && now.flying == false) say(Sound.FLIGHT, "Drone no chão")
         if ((auto.returning && !was.returning) || (now.goingHome && !old.goingHome && !auto.returning)) say(Sound.RETURN, "Drone voltando para casa", true)
@@ -101,7 +104,7 @@ class Announcer {
         return Announcement(out, now.photoCount > old.photoCount)
     }
 
-    private fun summary(d: DroneState): String? = listOfNotNull(
+    fun summary(d: DroneState): String? = listOfNotNull(
         d.heightM?.let { "Altura ${it.roundToInt()} metros" }, d.horizontalSpeed?.let { "velocidade ${it.roundToInt()} metros por segundo" },
         d.batteryPercent?.let { "bateria $it por cento" }, d.windSpeed?.takeIf { it >= 1 }?.let { "vento ${it.roundToInt()} metros por segundo" },
     ).takeIf { it.isNotEmpty() }?.joinToString(", ")

@@ -26,7 +26,7 @@ class CrashLog(private val context: Context) {
     fun markStarted() { starting.delete() }
 
     fun pending(): String? = if (!report.exists()) null else runCatching {
-        val header = "Dennys Mapper ${BuildConfig.VERSION_NAME} · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) · ${Build.MANUFACTURER} ${Build.MODEL}"
+        val header = "SkyMap ${BuildConfig.VERSION_NAME} · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) · ${Build.MANUFACTURER} ${Build.MODEL}"
         listOfNotNull(header, lastExit(), report.readText()).joinToString("\n\n")
     }.getOrNull()
 

@@ -1,0 +1,78 @@
+package br.com.dennysmapper.app.ui
+
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
+import br.com.dennysmapper.app.AppViewModel
+import br.com.dennysmapper.app.BaseMap
+import br.com.dennysmapper.app.R
+import br.com.dennysmapper.app.UiState
+import br.com.dennysmapper.geo.GeoPoint
+
+/** Dois botões no canto do mapa: camadas e localização. Cada um se expande ao toque e recolhe ao escolher. */
+@Composable
+fun MapButtons(vm: AppViewModel, s: UiState, base: BaseMap, onBase: (BaseMap) -> Unit, places: List<Pair<String, GeoPoint?>>, modifier: Modifier = Modifier, go: (GeoPoint) -> Unit) {
+    var open by remember { mutableStateOf(0) }
+    var askKey by remember { mutableStateOf(false) }
+    Column(modifier, horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        RoundButton(R.drawable.dennys_layers, "Camadas do mapa", open == 1) { open = if (open == 1) 0 else 1 }
+        if (open == 1) BaseMap.entries.forEach { b ->
+            GlassButton(b.label, active = b == base) { open = 0; if (b == BaseMap.CUSTOM && s.customTiles.isBlank()) askKey = true else onBase(b) }
+        }
+        RoundButton(R.drawable.dennys_target, "Localização", open == 2) { open = if (open == 2) 0 else 2 }
+        if (open == 2) places.forEach { (label, p) -> GlassButton(label, enabled = p != null, color = if (p != null) Ink else Soft) { open = 0; p?.let(go) } }
+    }
+    if (askKey) AlertDialog(
+        onDismissRequest = { askKey = false },
+        title = { Text("Satélite HD") },
+        text = { Column { HdSetup(vm, s) { askKey = false; onBase(BaseMap.CUSTOM) } } },
+        confirmButton = { TextButton({ askKey = false }) { Text("Fechar") } },
+    )
+}
+
+@Composable
+private fun RoundButton(@DrawableRes icon: Int, description: String, active: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(14.dp)
+    Box(Modifier.size(46.dp).clip(shape).background(if (active) Mint else Color(0xD811181C)).border(1.dp, Color(0x55FFFFFF), shape).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        Icon(painterResource(icon), contentDescription = description, tint = if (active) Night else Ink, modifier = Modifier.size(24.dp))
+    }
+}
+
+/** Passo a passo da chave do satélite nítido, com botão de colar. */
+@Composable
+fun HdSetup(vm: AppViewModel, s: UiState, saved: () -> Unit = {}) {
+    val uri = LocalUriHandler.current
+    val context = LocalContext.current
+    var url by remember(s.customTiles) { mutableStateOf(s.customTiles) }
+    Text("O satélite incluído tem 10 m por ponto e não melhora com zoom. A imagem nítida exige uma chave sua, gratuita. Faça uma vez só:", color = Soft)
+    Text("1. Abra o site e crie a conta.\n2. No painel, entre em Credentials (ou API keys) e crie uma API key com acesso a Basemaps.\n3. Copie a chave, volte aqui e toque em Colar.", modifier = Modifier.padding(vertical = 8.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        GlassButton("Abrir o site", Modifier.weight(1f)) { runCatching { uri.openUri("https://location.arcgis.com/") } }
+        GlassButton("Colar", Modifier.weight(1f), active = true) {
+            val text = context.getSystemService(android.content.ClipboardManager::class.java)?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()?.trim()
+            if (text.isNullOrEmpty()) vm.say("Nada copiado ainda") else url = text
+        }
+    }
+    OutlinedTextField(url, { url = it }, label = { Text("Chave ou endereço") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        GlassButton("Salvar", Modifier.weight(1f), enabled = url.isNotBlank(), active = url.isNotBlank() && url != s.customTiles) { if (vm.setTiles(url)) saved() }
+        if (s.customTiles.isNotBlank()) GlassButton("Remover", Modifier.weight(1f)) { vm.setTiles("") }
+    }
+}

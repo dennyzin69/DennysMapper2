@@ -11,6 +11,7 @@ import br.com.dennysmapper.drone.Blocker
 import br.com.dennysmapper.drone.DroneLink
 import br.com.dennysmapper.drone.DroneState
 import br.com.dennysmapper.drone.MissionEnvelope
+import br.com.dennysmapper.drone.RcButton
 import br.com.dennysmapper.drone.SafetyGate
 import br.com.dennysmapper.drone.SafetyLimits
 import br.com.dennysmapper.geo.GeoPoint
@@ -72,6 +73,12 @@ data class UiState(
     val phone: PhoneFix? = null,
     val spots: List<Spot> = emptyList(),
     val collecting: Boolean = false,
+    val rc: RcMap = DEFAULT_RC,
+    /** Último botão do controle percebido, para o piloto descobrir quais o controle dele tem. */
+    val lastButton: String? = null,
+    /** Mudam a cada pedido vindo do controle; a tela de voo reage. */
+    val swapView: Int = 0,
+    val centerDrone: Int = 0,
     val voice: Boolean = true,
     val volumes: Map<Sound, Int> = Sound.entries.associateWith { it.initial },
 ) {
@@ -103,7 +110,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         _state.update {
-            it.copy(maxHeight = prefs.getFloat("altura", 120f).toDouble(), maxDistance = prefs.getFloat("distancia", 500f).toDouble(), customTiles = prefs.getString("mapa", "").orEmpty(), landscape = prefs.getBoolean("horizontal", false), returnBattery = prefs.getInt("bateria_retorno", 30), voice = prefs.getBoolean("voz", true), volumes = Sound.entries.associateWith { k -> prefs.getInt("som_${k.name}", k.initial) })
+            it.copy(maxHeight = prefs.getFloat("altura", 120f).toDouble(), maxDistance = prefs.getFloat("distancia", 500f).toDouble(), customTiles = prefs.getString("mapa", "").orEmpty(), landscape = prefs.getBoolean("horizontal", false), returnBattery = prefs.getInt("bateria_retorno", 30), voice = prefs.getBoolean("voz", true), rc = loadRc(), form = Form(drone = DroneModel.entries.firstOrNull { it.name == prefs.getString("drone", null) } ?: DroneModel.MINI_3), volumes = Sound.entries.associateWith { k -> prefs.getInt("som_${k.name}", k.initial) })
         }
         viewModelScope.launch {
             val r = withContext(Dispatchers.IO) {
@@ -122,7 +129,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 .onSuccess { l -> _state.update { it.copy(spots = l + it.spots) } }.onFailure { e -> say("Não foi possível ler os pontos: ${e.message}") }
         }
         // Fora da linha principal, para a tela ocupada não atrasar os comandos do drone.
-        viewModelScope.launch(Dispatchers.Default) { while (isActive) { autoTick(); announce(); delay(100) } }
+        viewModelScope.launch(Dispatchers.Default) { while (isActive) { autoTick(); announce(); buttons(); delay(100) } }
         viewModelScope.launch { drone.state.collect(::onDrone) }
         viewModelScope.launch { while (isActive) { checkSafety(); delay(1000) } }
     }
@@ -198,7 +205,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val cr = getApplication<Application>().contentResolver
                 val name = cr.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
                     ?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: uri.lastPathSegment.orEmpty()
-                val data = cr.openInputStream(uri)?.use { Gis.read(Gis.formatOf(name), it) } ?: error("Não foi possível abrir o arquivo")
+                val bytes = cr.openInputStream(uri)?.use { Gis.load(it) } ?: error("Não foi possível abrir o arquivo")
+                val data = Gis.read(Gis.detect(name, bytes), bytes.inputStream())
                 val list = data.features.flatMap { f -> f.geometry.flatten().filterIsInstance<Geometry.Polygon>().map { f.name to it.polygon } }
                     .mapIndexed { i, (n, p) -> Area(n ?: "Área ${i + 1}", p, color = AREA_COLORS[i % AREA_COLORS.size]) }
                 require(list.isNotEmpty()) { "O arquivo não contém polígonos" }
@@ -308,15 +316,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun onDrone(d: DroneState) {
         val p = position(d)
+        // Os parâmetros seguem o drone ligado. Missão começada mantém o drone com que começou.
+        DroneModel.of(d.aircraftModel)?.let { m ->
+            val s = _state.value
+            if (s.form.drone != m && s.session == null && !auto.status.phase.active) {
+                prefs.edit().putString("drone", m.name).apply()
+                edit(s.form.copy(drone = m))
+            }
+        }
         if (!d.aircraftConnected && _state.value.intervalOn) _state.update { it.copy(intervalOn = false) }
         if (p == null) { if (_state.value.guidance != null) _state.update { it.copy(guidance = null) }; return }
-        // O plano novo já nasce com a câmera do drone que está ligado.
-        val model = DroneModel.of(d.aircraftModel)
-        if (model != null && model != lastModel) {
-            lastModel = model
-            val s = _state.value
-            if (s.session == null && s.form.drone != model && !auto.status.phase.active) edit(s.form.copy(drone = model))
-        }
         val g = runCatching { guide?.update(p) }.getOrNull()
         _state.update { s ->
             val moved = d.flying == true && (s.track.isEmpty() || Measure.distanceM(s.track.last(), p) >= 1.0)
@@ -344,7 +353,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- Voo automático ----------
 
-    private fun limits(s: UiState) = SafetyLimits(maxHeightM = s.maxHeight, maxDistanceM = s.maxDistance, minBatteryInFlight = s.returnBattery, minBatteryToStart = maxOf(50, s.returnBattery + 15))
+    private fun limits(s: UiState) = SafetyLimits(maxHeightM = s.maxHeight, maxDistanceM = s.maxDistance, minBatteryInFlight = s.returnBattery, minBatteryToStart = s.returnBattery + 10)
 
     private fun job(s: UiState): AutoJob? {
         val p = s.plan ?: return null
@@ -387,7 +396,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private var savedRevision = 0
-    private var lastModel: DroneModel? = null
 
     private fun autoTick() {
         val s = _state.value
@@ -433,6 +441,46 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setVolume(k: Sound, volume: Int) { prefs.edit().putInt("som_${k.name}", volume).apply(); _state.update { it.copy(volumes = it.volumes + (k to volume)) } }
 
     fun testSound(k: Sound) { if (k == Sound.PHOTO) voice.shutter(volume(k)) else voice.speak(k.sample, true, volume(k)) }
+
+    // ---------- Botões do controle ----------
+
+    private val gestures = ButtonGestures()
+
+    private fun loadRc(): RcMap = RcButton.entries.flatMap { b -> Gesture.entries.map { g -> b to g } }
+        .associateWith { k -> RcAction.entries.firstOrNull { it.name == prefs.getString("rc_${k.first.name}_${k.second.name}", null) } ?: DEFAULT_RC[k] ?: RcAction.NONE }
+
+    fun setRc(b: RcButton, g: Gesture, a: RcAction) {
+        prefs.edit().putString("rc_${b.name}_${g.name}", a.name).apply()
+        _state.update { it.copy(rc = it.rc + ((b to g) to a)) }
+    }
+
+    private fun buttons() {
+        for ((b, g) in gestures.update(drone.state.value, SystemClock.elapsedRealtime())) {
+            _state.update { it.copy(lastButton = "${b.label}, ${g.label.lowercase()}") }
+            val a = _state.value.rc[b to g] ?: RcAction.NONE
+            if (auto.status.phase.active && !a.inMission) { say("${a.label}: não disponível durante a missão"); continue }
+            viewModelScope.launch { act(a) }
+        }
+    }
+
+    private fun act(a: RcAction) {
+        val d = drone.state.value
+        when (a) {
+            RcAction.NONE -> Unit
+            RcAction.VIEW -> _state.update { it.copy(swapView = it.swapView + 1) }
+            RcAction.CENTER -> _state.update { it.copy(centerDrone = it.centerDrone + 1) }
+            RcAction.COLLECT -> collectSpot()
+            RcAction.PHOTO -> command("Foto enviada") { takePhoto(it) }
+            RcAction.RECORD -> toggleRecording()
+            RcAction.PHOTO_VIDEO -> setVideoMode(d.videoMode != true)
+            RcAction.GIMBAL -> if ((d.gimbalPitch ?: 0.0) < -45) command("Câmera no horizonte") { setGimbalPitch(0.0, it) } else command("Câmera para baixo") { setGimbalPitch(-90.0, it) }
+            RcAction.SPEAK -> announcer.summary(d)?.let { voice.speak(it, true, 100) }
+            RcAction.PAUSE -> pauseAuto()
+        }
+    }
+
+    fun toggleRecording() { val on = !drone.state.value.recording; command(if (on) "Gravando" else "Gravação encerrada") { setRecording(on, it) } }
+    fun setVideoMode(on: Boolean) { if (drone.state.value.recording) say("Pare a gravação antes de trocar") else command(if (on) "Modo vídeo" else "Modo foto") { setVideoMode(on, it) } }
 
     // ---------- Pontos coletados ----------
 
@@ -532,10 +580,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setLandscape(on: Boolean) { prefs.edit().putBoolean("horizontal", on).apply(); _state.update { it.copy(landscape = on) } }
 
-    fun setTiles(url: String) {
+    /** Devolve true se a fonte foi aceita. */
+    fun setTiles(url: String): Boolean {
         val u = MapStyles.fromKey(url.trim())
-        if (u.isNotEmpty() && !(u.startsWith("https://") && listOf("{x}", "{y}", "{z}").all { it in u })) return say("O endereço precisa começar com https:// e conter {z}, {x} e {y}")
+        if (u.isNotEmpty() && !(u.startsWith("https://") && listOf("{x}", "{y}", "{z}").all { it in u })) { say("Isto não parece uma chave. Um endereço precisa começar com https:// e conter {z}, {x} e {y}"); return false }
         prefs.edit().putString("mapa", u).apply()
-        _state.update { it.copy(customTiles = u, message = "Fonte de mapa salva") }
+        _state.update { it.copy(customTiles = u, message = if (u.isEmpty()) "Satélite HD removido" else "Satélite HD salvo") }
+        return true
     }
 }

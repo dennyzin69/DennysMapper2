@@ -1,9 +1,7 @@
 package br.com.dennysmapper.app.ui
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -28,6 +26,7 @@ fun MissionsScreen(vm: AppViewModel, s: UiState, go: (Screen) -> Unit) {
     LaunchedEffect(handle.map, area?.id, area?.polygon) { handle.fit(area?.polygon?.outer ?: s.areas.flatMap { it.polygon.outer }, 60) }
     PanelLayout(main = {
         MapCanvas(handle, base, s.customTiles, if (area == null) s.areas else listOf(area), area?.id, s.plan, Modifier.fillMaxSize(), coverage = s.coverage, phone = s.phone, done = s.done)
+        MapButtons(vm, s, base, { base = it }, listOf("Controle" to s.phone?.point), Modifier.align(Alignment.TopEnd).padding(8.dp)) { handle.fit(listOf(it)) }
     }) {
         if (area == null) Glass(Modifier.fillMaxWidth()) {
             Title("Nenhum talhão aberto")
@@ -53,8 +52,6 @@ fun MissionsScreen(vm: AppViewModel, s: UiState, go: (Screen) -> Unit) {
             Fields(s.form, vm::edit)
             s.plan?.let { AutonomyPanel(s.form, it, vm::edit) }
         }
-        Title("Camada do mapa")
-        LayerPicker(base, s.customTiles) { base = it }
         val saved = s.missions.filter { it.area.id == area?.id }
         if (saved.isNotEmpty()) Glass(Modifier.fillMaxWidth()) {
             Title("Missões salvas")
@@ -135,8 +132,7 @@ private fun AutonomyPanel(f: Form, p: SurveyPlan, edit: (Form) -> Unit) = Glass(
 
 @Composable
 private fun Fields(f: Form, edit: (Form) -> Unit) = Glass(Modifier.fillMaxWidth()) {
-    Text("Drone", color = Soft, modifier = Modifier.padding(bottom = 6.dp))
-    ButtonGrid(DroneModel.entries, 2) { m, mod -> GlassButton(m.label, mod, active = m == f.drone) { edit(f.copy(drone = m)) } }
+    Text("Câmera do ${f.drone.label}, conforme o último drone conectado", color = Soft, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 6.dp))
     FieldRow("Altura (m)", f.height, { edit(f.copy(height = it)) }, "Velocidade (m/s)", f.speed, { edit(f.copy(speed = it)) })
     FieldRow("Frontal (%)", f.frontal, { edit(f.copy(frontal = it)) }, "Lateral (%)", f.side, { edit(f.copy(side = it)) })
     FieldRow("Margem (m)", f.margin, { edit(f.copy(margin = it)) }, "Direção (°)", f.azimuth, { edit(f.copy(azimuth = it)) })

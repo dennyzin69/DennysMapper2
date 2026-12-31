@@ -3,6 +3,8 @@ package br.com.dennysmapper.app
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.widget.Button
 import android.widget.LinearLayout
@@ -29,7 +31,20 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(dark, dark)
         // A SDK da DJI usa a localização do aparelho; sem ela o planejamento continua funcionando.
         if (savedInstanceState == null) permissions.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+        if (savedInstanceState == null) receive(intent)
         setContent { MaterialTheme(colorScheme = AppColors) { AppShell() } }
+    }
+
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); receive(intent) }
+
+    private fun receive(intent: Intent?) {
+        val uri = when (intent?.action) {
+            Intent.ACTION_VIEW -> intent.data
+            @Suppress("DEPRECATION")
+            Intent.ACTION_SEND -> intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+            else -> null
+        }
+        if (uri != null) (application as App).incoming.value = uri
     }
 
     /** Sair do app logo após abrir é normal e não conta como falha. */
@@ -47,7 +62,7 @@ class MainActivity : ComponentActivity() {
         column.addView(Button(this).apply {
             this.text = "Copiar erro"
             setOnClickListener {
-                getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Erro do Dennys Mapper", text))
+                getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Erro do SkyMap", text))
                 this.text = "Copiado"
             }
         })

@@ -29,6 +29,7 @@ passeio() {
     back
   else echo "- ❌ $r: Planos de voo não abriu" >> "$report"; fi
   if tap "Câmera"; then sleep 8; note "$r: Câmera" "${p}4-camera"; tap "Mapa"; sleep 6; note "$r: Voo no mapa" "${p}5-voo"; back; else echo "- ❌ $r: Câmera não abriu" >> "$report"; fi
+  if tap "Coletar pontos"; then sleep 4; note "$r: Coletar pontos" "${p}7-pontos"; back; else echo "- ❌ $r: Coletar pontos não abriu" >> "$report"; fi
   if tap "Ajustes"; then sleep 4; note "$r: Ajustes" "${p}6-ajustes"; back; else echo "- ❌ $r: Ajustes não abriu" >> "$report"; fi
 }
 passeio r "Retrato"

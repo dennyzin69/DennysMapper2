@@ -2,18 +2,22 @@ package br.com.dennysmapper.app
 
 import android.app.Application
 import android.content.Context
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import br.com.dennysmapper.drone.DroneLink
 import br.com.dennysmapper.drone.UnavailableDrone
 import br.com.dennysmapper.drone.dji.DjiBootstrap
 import br.com.dennysmapper.drone.dji.DjiLink
+import kotlinx.coroutines.flow.MutableStateFlow
 
 class App : Application() {
     lateinit var crashLog: CrashLog
         private set
     lateinit var drone: DroneLink
         private set
+    /** Arquivo que outro app mandou abrir, esperando a tela. */
+    val incoming = MutableStateFlow<Uri?>(null)
     private var sdkError: String? = null
 
     override fun attachBaseContext(base: Context) {

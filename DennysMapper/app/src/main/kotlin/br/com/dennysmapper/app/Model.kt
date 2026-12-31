@@ -33,6 +33,7 @@ data class Area(
 
 enum class DroneModel(val label: String, private val key: String, val jpeg: CameraProfile, val raw: CameraProfile) {
     MINI_3("DJI Mini 3", "mini3", CameraProfile.MINI3_12MP, CameraProfile.MINI3_12MP_RAW),
+    MINI_3_PRO("DJI Mini 3 Pro", "mini3pro", CameraProfile.MINI3PRO_12MP, CameraProfile.MINI3PRO_12MP_RAW),
     MINI_4_PRO("DJI Mini 4 Pro", "mini4pro", CameraProfile.MINI4PRO_12MP, CameraProfile.MINI4PRO_12MP_RAW);
 
     /** Compara com o nome que a SDK informa, como "DJI Mini 4 Pro". */

@@ -8,6 +8,7 @@ import br.com.dennysmapper.drone.CommandResult
 import br.com.dennysmapper.drone.DroneLink
 import br.com.dennysmapper.drone.DroneState
 import br.com.dennysmapper.drone.RATIO_4_3
+import br.com.dennysmapper.drone.RcButton
 import br.com.dennysmapper.drone.SdkPhase
 import br.com.dennysmapper.drone.StickCommand
 import dji.open.pilot.client.manager.ServerState
@@ -126,6 +127,11 @@ object DjiLink : DroneLink {
         KeyManager.getInstance().listen(key, this, true) { _, value -> _state.update { s -> s.change(value) } }
     }
 
+    private fun button(b: RcButton, info: DJIKeyInfo<Boolean>) = on(info) { down ->
+        val pressed = down == true && b !in buttonsDown
+        copy(buttonsDown = if (down == true) buttonsDown + b else buttonsDown - b, buttonPresses = if (pressed) buttonPresses + (b to (buttonPresses[b] ?: 0) + 1) else buttonPresses)
+    }
+
     private fun <E : Enum<E>> camera(setting: CameraSetting, value: DJIKeyInfo<E>, range: DJIKeyInfo<List<E>>) {
         on(value, main) { v -> copy(camera = if (v == null) camera - setting else camera + (setting to v.name)) }
         on(range, main) { l -> copy(cameraOptions = cameraOptions + (setting to l.orEmpty().map { it.name }.filter { it != "UNKNOWN" })) }
@@ -188,6 +194,12 @@ object DjiLink : DroneLink {
         on(RemoteControllerKey.KeyPauseButtonDown) { copy(pausePressed = it == true) }
         listOf(RemoteControllerKey.KeyStickLeftHorizontal, RemoteControllerKey.KeyStickLeftVertical, RemoteControllerKey.KeyStickRightHorizontal, RemoteControllerKey.KeyStickRightVertical)
             .forEachIndexed { i, k -> on(k) { v -> sticks[i] = abs(v ?: 0) / 660.0; copy(stick = sticks.max()) } }
+        button(RcButton.C1, RemoteControllerKey.KeyCustomButton1Down)
+        button(RcButton.C2, RemoteControllerKey.KeyCustomButton2Down)
+        button(RcButton.C3, RemoteControllerKey.KeyCustomButton3Down)
+        button(RcButton.SWITCH, RemoteControllerKey.KeyRCSwitchButtonDown)
+        button(RcButton.SHUTTER, RemoteControllerKey.KeyShutterButtonDown)
+        on(CameraKey.KeyCameraMode, main) { m -> copy(videoMode = m?.let { it == CameraMode.VIDEO_NORMAL }) }
         VirtualStickManager.getInstance().run {
             removeVirtualStickStateListener(control)
             setVirtualStickStateListener(control)
@@ -236,6 +248,10 @@ object DjiLink : DroneLink {
 
     override fun takePhoto(done: CommandResult) = ready(done) {
         mode(CameraMode.PHOTO_NORMAL, done) { act(CameraKey.KeyStartShootPhoto, main, done) }
+    }
+
+    override fun setVideoMode(on: Boolean, done: CommandResult) = ready(done) {
+        mode(if (on) CameraMode.VIDEO_NORMAL else CameraMode.PHOTO_NORMAL, done) { done(null) }
     }
 
     override fun startInterval(seconds: Double, done: CommandResult) = ready(done) {

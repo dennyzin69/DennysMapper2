@@ -149,7 +149,7 @@ internal object Gpx {
             }
             if (segs.isNotEmpty()) trks.append("<trk>$meta").append(segs.joinToString("") { s -> "<trkseg>" + s.joinToString("") { tag("trkpt", it) } + "</trkseg>" }).append("</trk>\n")
         }
-        val xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<gpx version=\"1.1\" creator=\"Dennys Mapper\" xmlns=\"http://www.topografix.com/GPX/1/1\">\n" +
+        val xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<gpx version=\"1.1\" creator=\"SkyMap\" xmlns=\"http://www.topografix.com/GPX/1/1\">\n" +
             "<metadata><name>${esc(name)}</name></metadata>\n$wpts$trks</gpx>\n"
         return GisExport(xml.toByteArray(), w.toList())
     }

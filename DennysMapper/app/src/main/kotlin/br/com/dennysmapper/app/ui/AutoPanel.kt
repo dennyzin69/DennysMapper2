@@ -46,12 +46,13 @@ fun AutoPanel(vm: AppViewModel, s: UiState, d: DroneState, toPlans: () -> Unit) 
         Text("Direção das linhas que faltam: ${angle.roundToInt()}°")
         Slider(angle, { angle = it }, valueRange = 0f..179f, onValueChangeFinished = { vm.edit(s.form.copy(azimuth = "${angle.roundToInt()}")) })
     }
+    if (s.obstacles.isNotEmpty()) Text("Para iniciar, resolva:", color = Ink, modifier = Modifier.padding(top = 4.dp))
     s.obstacles.forEach { Text("• $it", color = Amber, style = MaterialTheme.typography.bodyMedium) }
     GlassButton(
-        if (started) "Continuar de onde parou" else "Iniciar missão", Modifier.fillMaxWidth().padding(top = 8.dp),
+        if (started) "Continuar de onde parou" else if (a.phase == AutoPhase.DONE) "Refazer missão" else "Iniciar missão", Modifier.fillMaxWidth().padding(top = 8.dp),
         enabled = s.obstacles.isEmpty() && !a.returning, active = s.obstacles.isEmpty() && !a.returning,
     ) { confirm = true }
-    if (started) GlassButton("Recomeçar do zero", Modifier.fillMaxWidth().padding(top = 8.dp), color = Danger) { restart = true }
+    if (started) GlassButton("Refazer desde o início", Modifier.fillMaxWidth().padding(top = 8.dp), color = Danger) { restart = true }
 
     if (confirm) {
         var checked by remember { mutableStateOf(false) }
@@ -78,7 +79,7 @@ fun AutoPanel(vm: AppViewModel, s: UiState, d: DroneState, toPlans: () -> Unit) 
     }
     if (restart) AlertDialog(
         onDismissRequest = { restart = false },
-        title = { Text("Recomeçar do zero?") },
+        title = { Text("Refazer desde o início?") },
         text = { Text("O app esquece o que já foi fotografado neste talhão e volta à missão inteira. As fotos no cartão não são apagadas.") },
         confirmButton = { TextButton({ restart = false; vm.restartMission() }) { Text("Recomeçar") } },
         dismissButton = { TextButton({ restart = false }) { Text("Cancelar") } },

@@ -27,6 +27,9 @@ fun cameraLabel(value: String): String = when {
     else -> value
 }
 
+/** Botões do controle que o app pode personalizar. O RC-N1 tem só alguns deles. */
+enum class RcButton(val label: String) { C1("Botão Fn / C1"), C2("Botão C2"), C3("Botão C3"), SWITCH("Botão foto/vídeo"), SHUTTER("Botão de disparo") }
+
 /** Estado real informado pelo equipamento. null = não informado; nunca é preenchido com valor inventado. */
 data class DroneState(
     val sdk: SdkPhase = SdkPhase.OFF,
@@ -76,6 +79,11 @@ data class DroneState(
     /** Maior deslocamento entre os manches do controle, de 0 a 1. */
     val stick: Double = 0.0,
     val pausePressed: Boolean = false,
+    val buttonsDown: Set<RcButton> = emptySet(),
+    /** Quantas vezes cada botão foi apertado. Conta os toques rápidos que o estado sozinho perderia. */
+    val buttonPresses: Map<RcButton, Int> = emptyMap(),
+    /** Câmera no modo de vídeo. null = não informado. */
+    val videoMode: Boolean? = null,
     val returnHeightM: Int? = null,
     /** O que o drone faz ao perder o sinal do controle. */
     val lostSignalAction: String? = null,
@@ -140,6 +148,7 @@ interface DroneLink {
     /** Deixa a câmera pronta para fotos avulsas; depois [shoot] dispara sem trocar de modo. */
     fun preparePhotos(raw: Boolean, done: CommandResult)
     fun shoot(done: CommandResult)
+    fun setVideoMode(on: Boolean, done: CommandResult)
     fun setCamera(setting: CameraSetting, value: String, done: CommandResult)
     fun calibrateCompass(start: Boolean, done: CommandResult)
     fun calibrateImu(done: CommandResult)
@@ -166,6 +175,7 @@ class UnavailableDrone(private val reason: String) : DroneLink {
     override fun releaseControl(done: CommandResult) = done(reason)
     override fun send(command: StickCommand) = Unit
     override fun preparePhotos(raw: Boolean, done: CommandResult) = done(reason)
+    override fun setVideoMode(on: Boolean, done: CommandResult) = done(reason)
     override fun setCamera(setting: CameraSetting, value: String, done: CommandResult) = done(reason)
     override fun calibrateCompass(start: Boolean, done: CommandResult) = done(reason)
     override fun calibrateImu(done: CommandResult) = done(reason)

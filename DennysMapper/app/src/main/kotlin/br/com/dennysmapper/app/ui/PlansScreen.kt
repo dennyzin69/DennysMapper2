@@ -1,5 +1,7 @@
 package br.com.dennysmapper.app.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
@@ -22,7 +24,12 @@ fun PlansScreen(vm: AppViewModel, s: UiState, go: (Screen) -> Unit) = ScrollScre
     var editing by remember { mutableStateOf<Area?>(null) }
     if (s.editor == null) GlassButton("Criar voo", Modifier.fillMaxWidth(), active = true) { vm.select(null); vm.startDrawing(); go(Screen.MAP) }
     else GlassButton("Continuar desenho", Modifier.fillMaxWidth(), active = true) { go(Screen.MAP) }
-    GlassButton("Ver mapa ou importar arquivo", Modifier.fillMaxWidth()) { go(Screen.MAP) }
+    val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importFile(it) } }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        GlassButton("Importar KML", Modifier.weight(1f)) { open.launch(arrayOf("*/*")) }
+        GlassButton("Ver no mapa", Modifier.weight(1f)) { go(Screen.MAP) }
+    }
+    Text("Também importa KMZ, Shapefile em .zip e GeoJSON. Um KML recebido no WhatsApp pode ser aberto direto com o SkyMap.", color = Soft, style = MaterialTheme.typography.bodySmall)
     if (s.areas.size > 5) OutlinedTextField(search, { search = it }, label = { Text("Buscar talhão, fazenda ou cliente") }, singleLine = true, modifier = Modifier.fillMaxWidth())
     val shown = s.areas.filter { a -> listOf(a.name, a.farm, a.client).any { it.contains(search.trim(), ignoreCase = true) } }
     if (s.areas.isEmpty()) Text("Toque em Criar voo e marque o contorno do talhão no mapa.", color = Soft)

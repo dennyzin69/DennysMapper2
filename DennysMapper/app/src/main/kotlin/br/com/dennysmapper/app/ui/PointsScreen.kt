@@ -2,7 +2,9 @@ package br.com.dennysmapper.app.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -10,6 +12,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import br.com.dennysmapper.app.AppViewModel
 import br.com.dennysmapper.app.Spot
@@ -22,23 +26,29 @@ import java.util.Locale
 
 /** Marca o lugar que está embaixo do drone. */
 @Composable
-fun CollectPanel(vm: AppViewModel, s: UiState, d: DroneState, toPoints: () -> Unit) = Glass(Modifier.fillMaxWidth()) {
+fun CollectPanel(vm: AppViewModel, s: UiState, d: DroneState, toPoints: (() -> Unit)?) = Glass(Modifier.fillMaxWidth()) {
     Title("Coletar pontos")
     if ((d.gimbalPitch ?: -90.0) > -85) GlassButton("Apontar câmera para baixo", Modifier.fillMaxWidth().padding(top = 8.dp), enabled = d.aircraftConnected) { vm.command("Câmera para baixo") { setGimbalPitch(-90.0, it) } }
     else Text("Ponha a cruz da câmera sobre o local, pare e colete.", color = Soft, style = MaterialTheme.typography.bodySmall)
     GlassButton(if (s.collecting) "Coletando, não mexa" else "Coletar ponto aqui", Modifier.fillMaxWidth().padding(top = 8.dp), enabled = d.flying == true && !s.collecting, active = d.flying == true) { vm.collectSpot() }
-    if (s.spots.isNotEmpty()) GlassButton("Ver os ${s.spots.size} pontos", Modifier.fillMaxWidth().padding(top = 8.dp)) { toPoints() }
+    if (toPoints != null && s.spots.isNotEmpty()) GlassButton("Ver os ${s.spots.size} pontos", Modifier.fillMaxWidth().padding(top = 8.dp)) { toPoints() }
 }
 
 @Composable
-fun PointsScreen(vm: AppViewModel, s: UiState, toPlan: () -> Unit) = ScrollScreen {
+fun PointsScreen(vm: AppViewModel, s: UiState, d: DroneState, toPlan: () -> Unit) = ScrollScreen {
     var polygon by rememberSaveable { mutableStateOf(false) }
     var format by remember { mutableStateOf(GisFormat.KML) }
     var editing by remember { mutableStateOf<Spot?>(null) }
     var clear by remember { mutableStateOf(false) }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri -> uri?.let { vm.exportSpots(it, format, polygon) } }
+    Box(Modifier.fillMaxWidth().height(230.dp).clip(RoundedCornerShape(18.dp)).background(Color.Black), contentAlignment = Alignment.Center) {
+        CameraView(vm.drone, Modifier.fillMaxSize())
+        if (!d.videoAvailable) Text(if (d.aircraftConnected) "Sem vídeo" else "Conecte o drone para coletar", color = Soft)
+        else if ((d.gimbalPitch ?: 0.0) < -85) Text("+", color = Mint, style = MaterialTheme.typography.headlineLarge)
+    }
+    CollectPanel(vm, s, d, null)
     if (s.spots.isEmpty()) {
-        Text("Nenhum ponto ainda. Na tela Câmera, leve o drone até o local e toque em Coletar ponto aqui.", color = Soft)
+        Text("Nenhum ponto ainda. Decole pelo controle, leve o drone até o local e toque em Coletar ponto aqui.", color = Soft)
         return@ScrollScreen
     }
     val shape = remember(s.spots) { runCatching { spotsPolygon(s.spots) } }

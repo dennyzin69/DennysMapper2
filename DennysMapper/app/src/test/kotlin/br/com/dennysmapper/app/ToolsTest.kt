@@ -30,6 +30,33 @@ class ToolsTest {
         for (bad in listOf(spots.take(2), listOf(spots[0], spots[2], spots[1], spots[3]))) try { spotsPolygon(bad); fail("aceitou contorno inválido") } catch (e: IllegalArgumentException) { }
     }
 
+    @Test fun importaMesmoComNomeEstranho() {
+        val f = listOf(Feature(Geometry.Polygon(spotsPolygon(spots)), "Talhão"))
+        for (k in listOf(GisFormat.KML, GisFormat.KMZ, GisFormat.SHP_ZIP, GisFormat.GEOJSON, GisFormat.GPX)) {
+            val b = Gis.write(k, f, "x").bytes
+            for (name in listOf("DOC-20261231-WA0003", "arquivo.bin", "talhao.${k.extension}", "talhao.kml.txt")) assertEquals("$k $name", k, Gis.detect(name, b))
+            assertEquals(1, Gis.read(k, b.inputStream()).features.size)
+        }
+        try { Gis.detect("foto.jpg", byteArrayOf(1, 2, 3, 4, 5)); fail("aceitou foto") } catch (e: GisFormatException) { }
+    }
+
+    @Test fun botoesDoControle() {
+        val g = ButtonGestures(); var t = 0L; val got = ArrayList<Pair<RcButton, Gesture>>()
+        fun step(presses: Int, down: Boolean, ms: Int) = repeat(ms / 100) { t += 100; got += g.update(DroneState(buttonPresses = mapOf(RcButton.C1 to presses), buttonsDown = if (down) setOf(RcButton.C1) else emptySet()), t) }
+        step(5, false, 300); assertTrue(got.isEmpty())            // valor inicial não conta como toque
+        step(6, false, 1000); assertEquals(listOf(RcButton.C1 to Gesture.TAP), got); got.clear()  // toque rápido demais para ver o botão abaixado
+        step(7, true, 100); step(7, false, 100); step(8, true, 100); step(8, false, 1000); assertEquals(listOf(RcButton.C1 to Gesture.DOUBLE), got); got.clear()
+        step(9, true, 2000); step(9, false, 1000); assertEquals(listOf(RcButton.C1 to Gesture.HOLD), got); got.clear()
+        step(0, false, 1000); assertTrue(got.isEmpty())           // controle reconectado
+        assertTrue(RcAction.entries.filter { it.inMission }.none { it in listOf(RcAction.PHOTO, RcAction.RECORD, RcAction.GIMBAL, RcAction.COLLECT) })
+    }
+
+    @Test fun vozDosMotores() {
+        val v = Announcer(); v.update(DroneState(aircraftConnected = true, motorsOn = false), AutoStatus(), 100)
+        assertEquals(listOf("Motores ligados"), v.update(DroneState(aircraftConnected = true, motorsOn = true), AutoStatus(), 200).phrases.map { it.text })
+        assertEquals(listOf("Motores desligados"), v.update(DroneState(aircraftConnected = true, motorsOn = false), AutoStatus(), 300).phrases.map { it.text })
+    }
+
     @Test fun nomesDaCamera() {
         assertEquals("4:3", cameraLabel(RATIO_4_3)); assertEquals("16:9", cameraLabel("RATIO_16COLON9")); assertEquals("1/800", cameraLabel("SHUTTER_SPEED1_800"))
         assertEquals("-0,7", cameraLabel("NEG_0P7EV")); assertEquals("+1,0", cameraLabel("POS_1P0EV")); assertEquals("0", cameraLabel("NEG_0EV")); assertEquals("400", cameraLabel("ISO_400")); assertEquals("Automático", cameraLabel("ISO_AUTO"))

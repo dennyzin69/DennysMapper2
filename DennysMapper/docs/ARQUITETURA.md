@@ -1,4 +1,4 @@
-# Arquitetura (versão 0.6.1)
+# Arquitetura (versão 0.7.0)
 
 ```
 :app ─┬─ :core:planner ─── :core:geo
@@ -51,7 +51,8 @@ O Mini 3 informa o dono do comando como UNKNOWN mesmo depois de entregá-lo (iss
 | Pontos coletados com o drone | Pronto, falta testar em campo | `Spot`, `PointsScreen` |
 | Ajustes da câmera e calibração | Pronto, falta testar com o drone | `CameraSettings`, `DjiLink` |
 | Avisos por voz | Pronto, falta ouvir no aparelho | `Announcer`, `Voice` |
-| Mini 4 Pro | Cálculo pronto, sem teste com o drone | `DroneModel` |
+| Botões do controle | Pronto; quais existem no RC-N1 precisa ser visto no aparelho | `ButtonGestures`, `RcPanel` |
+| Mini 3 Pro e Mini 4 Pro, detectados sozinhos | Cálculo pronto, sem teste com o drone | `DroneModel` |
 | Waypoints, órbita, fachada | Não iniciado | |
 
 ## App Key da DJI

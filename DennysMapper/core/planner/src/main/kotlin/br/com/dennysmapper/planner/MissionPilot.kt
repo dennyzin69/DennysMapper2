@@ -77,7 +77,12 @@ class MissionPilot(
     /** O que falta voar. Recomeça na última foto tirada, para as fotos de antes e depois emendarem. */
     fun remainder(): List<Waypoint> {
         if (phase == PilotPhase.DONE) return emptyList()
-        if (surveying) return listOf(Waypoint(frame.toGeo(shots.lastOrNull() ?: points[target - 1], heightM), WaypointKind.LINE_START)) + block.waypoints.drop(target)
+        if (surveying) {
+            val last = shots.lastOrNull()
+            // Parou depois da última foto da linha: não sobra trecho, segue para a próxima.
+            if (last != null && last.distanceTo(points[target]) < 1) return block.waypoints.drop(target + 1).dropWhile { it.kind == WaypointKind.TRANSIT }
+            return listOf(Waypoint(frame.toGeo(last ?: points[target - 1], heightM), WaypointKind.LINE_START)) + block.waypoints.drop(target)
+        }
         // Fora de uma linha, segue direto para o início da próxima.
         return block.waypoints.drop(target).dropWhile { it.kind == WaypointKind.TRANSIT }
     }
@@ -149,7 +154,7 @@ class MissionPilot(
         if (surveying && nextPhoto <= len + 1e-6 && along >= nextPhoto - PHOTO_LEAD) {
             photo = true
             shots += start!! + leg * (if (len == 0.0) 0.0 else (nextPhoto / len).coerceAtMost(1.0))
-            nextPhoto += photoStep
+            nextPhoto += photoStep.coerceAtLeast(0.5)
         }
 
         val passed = start != null && along >= len - 0.3 && dist < 4

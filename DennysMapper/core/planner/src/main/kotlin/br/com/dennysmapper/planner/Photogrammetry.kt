@@ -33,6 +33,9 @@ data class CameraProfile(
 
         /** Mini 4 Pro, 12 MP: mesmo formato de sensor e mesma lente equivalente, com imagem um pouco maior e mínimo de 2 s em JPEG. */
         val MINI4PRO_12MP = MINI3_12MP.copy(id = "mini4pro-12mp", name = "DJI Mini 4 Pro · 12 MP JPEG", imageWidthPx = 4032, imageHeightPx = 3024)
+        /** Mini 3 Pro, 12 MP: mesmo sensor e lente equivalente do Mini 4 Pro. */
+        val MINI3PRO_12MP = MINI4PRO_12MP.copy(id = "mini3pro-12mp", name = "DJI Mini 3 Pro · 12 MP JPEG")
+        val MINI3PRO_12MP_RAW = MINI3PRO_12MP.copy(id = "mini3pro-12mp-raw", name = "DJI Mini 3 Pro · 12 MP JPEG+RAW", minIntervalS = 5.0)
         /** O fabricante não separa o intervalo do RAW; vale o do Mini 3, que é o mais lento. */
         val MINI4PRO_12MP_RAW = MINI4PRO_12MP.copy(id = "mini4pro-12mp-raw", name = "DJI Mini 4 Pro · 12 MP JPEG+RAW", minIntervalS = 5.0)
     }

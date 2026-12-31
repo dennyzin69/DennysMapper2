@@ -54,6 +54,7 @@ class AutoFlightTest {
         override fun releaseControl(done: CommandResult) { if (refuseRelease > 0) { refuseRelease--; done("ocupado") } else { control = false; command = null; done(null) } }
         override fun send(command: StickCommand) { if (!control) sentWithoutControl++; this.command = command }
         override fun preparePhotos(raw: Boolean, done: CommandResult) = done(null)
+        override fun setVideoMode(on: Boolean, done: CommandResult) = done(null)
         override fun setCamera(setting: CameraSetting, value: String, done: CommandResult) = done(null)
         override fun calibrateCompass(start: Boolean, done: CommandResult) = done(null)
         override fun calibrateImu(done: CommandResult) = done(null)
@@ -151,6 +152,29 @@ class AutoFlightTest {
         val d = Fake(); assertTrue(AutoFlight(d).start(job(far), d.now, limits)!!.contains("limite"))
     }
 
+    @Test fun refazAMissaoDepoisDeTerminar() {
+        val d = Fake(); val a = AutoFlight(d)
+        repeat(3) { n ->
+            assertNull(a.start(job(plan), d.now, limits)); assertTrue(run(a, d)); assertEquals(AutoPhase.DONE, a.status.phase)
+            settle(a, d, 120)
+            assertFalse(a.status.returning); assertEquals(plan.photoCount * (n + 1), d.photos)
+        }
+    }
+
+    /** Parar em qualquer momento e continuar sempre chega ao fim, sem ficar preso tirando fotos no mesmo lugar. */
+    @Test fun pararEmQualquerMomentoEContinuar() {
+        for (t in 100..2400 step 57) {
+            val d = Fake(); val a = AutoFlight(d); var n = 0
+            assertNull(a.start(job(plan), d.now, limits)); run(a, d) { n++ >= t }; a.pause()
+            settle(a, d, 3)
+            val rest = a.progress().second
+            if (rest.isEmpty()) continue
+            val left = Session(Area("A", area), form, plan.azimuthDeg, plan.lineSpacingM, emptyList(), rest).plan()
+            assertNull(a.start(job(left), d.now, limits)); assertTrue(run(a, d)); assertEquals("parou no passo $t: ${a.status.message}", AutoPhase.DONE, a.status.phase)
+            assertTrue("parou no passo $t: ${d.photos}", d.photos <= plan.photoCount + 3)
+        }
+    }
+
     /** O Mini 3 informa dono desconhecido, pode não informar o modo e às vezes só obedece ao segundo pedido. */
     @Test fun entregaDoComandoNoMini3() {
         for ((mode, needs) in listOf(true to 1, false to 1, true to 2)) {
@@ -167,7 +191,7 @@ class AutoFlightTest {
 
     @Test fun modelosDeDrone() {
         assertEquals(DroneModel.MINI_3, DroneModel.of("DJI Mini 3")); assertEquals(DroneModel.MINI_4_PRO, DroneModel.of("DJI Mini 4 Pro"))
-        assertEquals(null, DroneModel.of("DJI Mini 3 Pro")); assertEquals(null, DroneModel.of(null))
+        assertEquals(DroneModel.MINI_3_PRO, DroneModel.of("DJI Mini 3 Pro")); assertEquals(null, DroneModel.of("DJI Mavic 3 Enterprise Series")); assertEquals(null, DroneModel.of(null))
         val m = Mission("1", "x", 5L, Area("A", area), form.copy(drone = DroneModel.MINI_4_PRO))
         assertEquals(m, Codec.decodeMissions(Codec.encodeMissions(listOf(m))).single())
     }
