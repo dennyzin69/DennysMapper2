@@ -1,4 +1,4 @@
-name: Dennys Mapper 0.5.1
+name: Dennys Mapper 0.5.2
 on:
   push:
     branches: [main]
@@ -47,7 +47,7 @@ jobs:
           cat > 'DennysMapper/README.md' <<'FIM_ARQ'
           # Dennys Mapper
 
-          Planejamento de mapeamento aéreo para Android, offline, com foco agrícola. Versão 0.5.1.
+          Planejamento de mapeamento aéreo para Android, offline, com foco agrícola. Versão 0.5.2.
 
           > A integração DJI usa a SDK oficial e exige uma App Key (ver `docs/ARQUITETURA.md`). Conexão, vídeo e voo manual já funcionaram no Mini 3 com RC-N1. O voo automático (0.5.0) só foi testado em simulação de computador.
 
@@ -137,7 +137,7 @@ jobs:
                   targetSdk = 35
                   // Cada compilação no GitHub recebe um número maior, para o Android aceitar a atualização por cima.
                   versionCode = 100 + (System.getenv("BUILD_NUMBER")?.toIntOrNull() ?: 0)
-                  versionName = "0.5.1"
+                  versionName = "0.5.2"
 
                   // App Key da DJI: criada em developer.dji.com para o pacote br.com.dennysmapper.
                   // Fica fora do código, na variável de ambiente (ou segredo do GitHub) DJI_APP_KEY.
@@ -805,7 +805,9 @@ jobs:
               private var since = 0L
               private var last = 0L
               private var granted = false
-              private var confirmed = false
+              private var asked = 0
+              private var modeSeen = false
+              private var modeLostAt = 0L
               private var token = 0
               private var badShots = 0
               private var place: GeoPoint? = null
@@ -838,7 +840,7 @@ jobs:
                   val d = drone.state.value
                   obstacles(job, d, limits, now).firstOrNull()?.let { return it }
                   this.job = job
-                  block = 0; flown.clear(); badShots = 0; granted = false; confirmed = false; last = now; goHomeAfter = false; releaseTries = 0; place = null; doneAt = 0
+                  block = 0; flown.clear(); badShots = 0; granted = false; asked = 0; modeSeen = false; modeLostAt = 0; last = now; goHomeAfter = false; releaseTries = 0; place = null; doneAt = 0
                   token++
                   newPilot()
                   status = AutoStatus(total = job.blocks.sumOf { it.photos.size }, revision = status.revision + 1)
@@ -877,6 +879,11 @@ jobs:
 
               private fun handover(now: Long) {
                   phase(AutoPhase.HANDOVER, now, "Assumindo o comando")
+                  ask()
+              }
+
+              private fun ask() {
+                  asked++
                   drone.takeControl(guard(token) { e -> if (e != null) stop("O drone não entregou o comando ao app: $e") else granted = true })
               }
 
@@ -940,9 +947,14 @@ jobs:
                           else if (now - since > 25_000) stop("A decolagem não terminou")
                       }
                       AutoPhase.HANDOVER -> {
+                          val waited = now - since
                           if (granted) drone.send(StickCommand(0.0, 0.0, 0.0, 0.0))
-                          if (granted && d.appInControl == true) { confirmed = true; phase(AutoPhase.FLYING, now, PilotPhase.CLIMB.label) }
-                          else if (now - since > 5000) stop("O drone não confirmou a entrega do comando${reason(d)}. Confira se a chave do controle está em N")
+                          when {
+                              granted && d.appInControl == true && (d.appMode == true || waited > 6000) -> phase(AutoPhase.FLYING, now, PilotPhase.CLIMB.label)
+                              // Logo após a decolagem o primeiro pedido às vezes não vale, mesmo aceito.
+                              waited > 3000 && asked < 2 -> ask()
+                              waited > 9000 -> stop("O drone não entregou o comando ao app${reason(d)}.\nEnvie isto ao Claude: aceito=$granted, ligado=${d.appInControl}, dono=${d.controlOwner}, modo=${d.flightMode}, motivo=${d.controlReason}")
+                          }
                       }
                       AutoPhase.FLYING -> fly(j, d, here, now, dt)
                       else -> Unit
@@ -952,6 +964,9 @@ jobs:
               private fun fly(j: AutoJob, d: DroneState, here: GeoPoint?, now: Long, dt: Double) {
                   if (d.appInControl != true) return stop("O comando voltou para o controle${reason(d)}")
                   if (d.flying == false) return stop("O drone pousou")
+                  // Se o drone já esteve no modo do app e saiu dele, outro está comandando.
+                  if (d.appMode == true) { modeSeen = true; modeLostAt = 0 }
+                  else if (modeSeen) { if (modeLostAt == 0L) modeLostAt = now else if (now - modeLostAt > 700) return stop("O drone saiu do modo automático${reason(d)}. O comando é seu") }
                   val height = d.heightM; val heading = d.headingDeg; val vn = d.vNorth; val ve = d.vEast
                   if (here == null || height == null || heading == null || vn == null || ve == null) return stop("Faltam dados de voo do drone")
 
@@ -1904,7 +1919,7 @@ jobs:
           /** Rumo de [from] até [to], em graus a partir do norte. */
           private fun bearing(from: GeoPoint, to: GeoPoint): Float? = runCatching {
               val v = LocalFrame(from).toLocal(to)
-              if (hypot(v.x, v.y) < 1) null else (atan2(v.x, v.y) * 180 / PI).toFloat()
+              if (hypot(v.x, v.y) < 2) null else (atan2(v.x, v.y) * 180 / PI).toFloat()
           }.getOrNull()
 
           /**
@@ -1925,10 +1940,10 @@ jobs:
                           canvas.nativeCanvas.drawText(t, p.x, p.y - (paint.ascent() + paint.descent()) / 2, paint)
                       }
                       drawCircle(Color(0xE60B1013), outer, c)
-                      // Inclinação: nariz para cima desce o horizonte; rolagem para a direita o gira para a esquerda.
+                      // Inclinação: nariz para cima desce o horizonte; a linha branca tomba para o mesmo lado que o drone.
                       clipPath(Path().apply { addOval(Rect(c, inner)) }) {
                           val pitch = (d.pitchDeg ?: 0.0).toFloat().coerceIn(-45f, 45f)
-                          rotate(-(d.rollDeg ?: 0.0).toFloat(), c) {
+                          rotate((d.rollDeg ?: 0.0).toFloat(), c) {
                               val y = c.y + pitch / 45f * inner
                               drawRect(Color(0xFF2F6F9F), Offset(c.x - outer * 2, c.y - outer * 3), Size(outer * 4, y - (c.y - outer * 3)))
                               drawRect(Color(0xFF6B4F2F), Offset(c.x - outer * 2, y), Size(outer * 4, outer * 3))
@@ -1943,11 +1958,6 @@ jobs:
                               else drawLine(if (k % 45 == 0) Soft else Soft.copy(alpha = 0.4f), at(a, outer * 0.92f), at(a, outer * if (k % 45 == 0) 0.76f else 0.84f), 1.2.dp.toPx())
                           }
                           if (here != null && phone != null) bearing(here, phone)?.let { b -> at(b - heading, outer * 0.7f).let { p -> drawCircle(Color.White, outer * 0.09f, p); drawCircle(Color(0xFF3B8BFF), outer * 0.065f, p) } }
-                          if (here != null && home != null) bearing(here, home)?.let { b ->
-                              val p = at(b - heading, outer * 0.86f)
-                              drawCircle(Color(0xFFE86A17), outer * 0.13f, p)
-                              text("H", p, android.graphics.Color.WHITE, outer * 0.19f, true)
-                          }
                           val vn = d.vNorth; val ve = d.vEast
                           if (vn != null && ve != null && hypot(vn, ve) > 0.3) {
                               val dir = (atan2(ve, vn) * 180 / PI).toFloat() - heading
@@ -1957,6 +1967,14 @@ jobs:
                       // O drone, sempre apontando para cima.
                       drawPath(Path().apply { moveTo(c.x, c.y - inner * 0.34f); lineTo(c.x + inner * 0.24f, c.y + inner * 0.28f); lineTo(c.x, c.y + inner * 0.14f); lineTo(c.x - inner * 0.24f, c.y + inner * 0.28f); close() }, Color.White)
                       drawPath(Path().apply { moveTo(c.x, c.y - outer * 0.9f); lineTo(c.x - outer * 0.07f, c.y - outer); lineTo(c.x + outer * 0.07f, c.y - outer); close() }, Amber)
+                      // A base fica sempre visível: no anel, na direção dela, ou sob o drone quando ele está em cima.
+                      if (home != null) {
+                          val b = if (here != null && heading != null) bearing(here, home) else null
+                          val p = if (b != null && heading != null) at(b - heading, outer * 0.86f) else Offset(c.x, c.y + inner * 0.62f)
+                          drawCircle(Color.White, outer * 0.155f, p)
+                          drawCircle(Color(0xFFE86A17), outer * 0.13f, p)
+                          text("H", p, android.graphics.Color.WHITE, outer * 0.19f, true)
+                      }
                   }
                   Column(Modifier.padding(start = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                       fun deg(v: Double?) = v?.let { "${it.roundToInt()}°" } ?: "—"
@@ -3372,17 +3390,17 @@ jobs:
                   var control = false; var taking = false; var going = false
                   var drain = 0.0; var battery = 95.0
                   var photos = 0; var refusePhotos = false; var refuseControl: String? = null; var refuseRelease = 0
-                  var sentWithoutControl = 0; var frozen = false; var goHomeCalls = 0
+                  var sentWithoutControl = 0; var frozen = false; var hideControl = false; var reportsMode = true; var enables = 0; var needsEnables = 1; var goHomeCalls = 0
                   init { val g = f.toGeo(p); state.value = state.value.copy(homeLat = g.lat, homeLon = g.lon); publish() }
 
-                  fun publish() { val g = f.toGeo(p); if (!frozen) state.value = state.value.copy(lat = g.lat, lon = g.lon); state.value = state.value.copy(heightM = h, headingDeg = hd, vNorth = vy, vEast = vx, verticalSpeed = vz, batteryPercent = battery.toInt(), appInControl = control, updatedAtMs = now) }
+                  fun publish() { val g = f.toGeo(p); if (!frozen) state.value = state.value.copy(lat = g.lat, lon = g.lon); state.value = state.value.copy(heightM = h, headingDeg = hd, vNorth = vy, vEast = vx, verticalSpeed = vz, batteryPercent = battery.toInt(), appInControl = control && !hideControl, controlOwner = "UNKNOWN", appMode = if (reportsMode) control && enables >= needsEnables else null, updatedAtMs = now) }
                   fun advance() {
                       now += 100
                       val s = state.value
                       if (s.flying == true) battery -= drain
                       var wx = 0.0; var wy = 0.0; var wz = 0.0
                       val c = command
-                      if (control && c != null) { val a = hd * PI / 180; wx = c.forward * sin(a) + c.right * cos(a); wy = c.forward * cos(a) - c.right * sin(a); wz = c.up; hd = (hd + c.yawRateDeg * 0.1 + 360) % 360 }
+                      if (control && c != null && enables >= needsEnables) { val a = hd * PI / 180; wx = c.forward * sin(a) + c.right * cos(a); wy = c.forward * cos(a) - c.right * sin(a); wz = c.up; hd = (hd + c.yawRateDeg * 0.1 + 360) % 360 }
                       if (taking) { wz = 1.0; if (h > 1.2) { taking = false } }
                       if (going) { val d = Vec2(-25.0, -25.0) - p; val m = hypot(d.x, d.y); if (m > 1) { wx = d.x / m * 8; wy = d.y / m * 8 } else { wz = -2.0; if (h <= 0.1) { going = false; state.value = state.value.copy(flying = false) } } }
                       vx += (wx - vx) * 0.25; vy += (wy - vy) * 0.25; vz += (wz - vz) * 0.25
@@ -3398,7 +3416,7 @@ jobs:
                   override fun startReturnHome(done: CommandResult) { goHomeCalls++; going = true; done(null) }
                   override fun stopReturnHome(done: CommandResult) { going = false; done(null) }
                   override fun takeOff(done: CommandResult) { taking = true; state.value = state.value.copy(flying = true); done(null) }
-                  override fun takeControl(done: CommandResult) { if (refuseControl != null) done(refuseControl) else { control = true; done(null) } }
+                  override fun takeControl(done: CommandResult) { if (refuseControl != null) done(refuseControl) else { control = true; enables++; done(null) } }
                   override fun releaseControl(done: CommandResult) { if (refuseRelease > 0) { refuseRelease--; done("ocupado") } else { control = false; command = null; done(null) } }
                   override fun send(command: StickCommand) { if (!control) sentWithoutControl++; this.command = command }
                   override fun preparePhotos(done: CommandResult) = done(null)
@@ -3495,6 +3513,20 @@ jobs:
                   val far = SurveyPlanner.plan(GeoPolygon(area.outer.map { GeoPoint(it.lat + 0.02, it.lon) }), form.toParams())
                   val d = Fake(); assertTrue(AutoFlight(d).start(job(far), d.now, limits)!!.contains("limite"))
               }
+
+              /** O Mini 3 informa dono desconhecido, pode não informar o modo e às vezes só obedece ao segundo pedido. */
+              @Test fun entregaDoComandoNoMini3() {
+                  for ((mode, needs) in listOf(true to 1, false to 1, true to 2)) {
+                      val d = Fake().apply { reportsMode = mode; needsEnables = needs }; val a = AutoFlight(d)
+                      assertNull(a.start(job(plan), d.now, limits)); assertTrue(run(a, d))
+                      assertEquals("${a.status.message}", AutoPhase.DONE, a.status.phase); assertEquals(if (mode) needs else 2, d.enables)
+                  }
+                  val d = Fake().apply { hideControl = true }; val a = AutoFlight(d)
+                  a.start(job(plan), d.now, limits); assertTrue(run(a, d, 60))
+                  assertTrue(a.status.message!!, a.status.message!!.contains("dono=UNKNOWN")); settle(a, d, 8); assertFalse(d.control)
+              }
+
+              @Test fun saiuDoModoAutomatico() { val (_, a) = interrupted { x, _ -> x.needsEnables = 99 }; assertTrue(a.status.message!!, a.status.message!!.contains("modo automático")) }
 
               @Test fun modelosDeDrone() {
                   assertEquals(DroneModel.MINI_3, DroneModel.of("DJI Mini 3")); assertEquals(DroneModel.MINI_4_PRO, DroneModel.of("DJI Mini 4 Pro"))
@@ -3707,6 +3739,10 @@ jobs:
               val vEast: Double? = null,
               /** O aplicativo está com o comando do drone. */
               val appInControl: Boolean? = null,
+              /** O drone está no modo de voo comandado pelo app. null = não informado. */
+              val appMode: Boolean? = null,
+              /** Dono do comando como o drone informa. O Mini 3 responde sempre UNKNOWN. */
+              val controlOwner: String? = null,
               /** Por que o comando mudou de mãos na última vez. */
               val controlReason: String? = null,
               /** Maior deslocamento entre os manches do controle, de 0 a 1. */
@@ -6128,13 +6164,18 @@ jobs:
                   val photos get() = steps.filter { it.second.photo }.map { it.first }
               }
 
-              private fun fly(plan: SurveyPlan, params: SurveyParams, d: Drone, block: FlightBlock = plan.blocks[0], stopAtPhoto: Int = Int.MAX_VALUE, maxS: Double = 4000.0): Flight {
+              private fun fly(plan: SurveyPlan, params: SurveyParams, d: Drone, block: FlightBlock = plan.blocks[0], stopAtPhoto: Int = Int.MAX_VALUE, slow: Boolean = false, maxS: Double = 4000.0): Flight {
                   val pilot = MissionPilot(block, params.heightM, plan.azimuthDeg, params.speedMs, plan.geometry.photoSpacingM)
                   val log = ArrayList<Pair<Vec2, PilotStep>>()
                   val dt = 0.1
                   var t = 0.0
+                  var seen = d.p; var seenV = d.v; var tick = 0
                   while (t < maxS) {
-                      val s = pilot.step(PilotInput(f.toGeo(d.p + d.bias), d.h, d.heading, d.v.y, d.v.x, dt))
+                      // Telemetria lenta, como no Mini 3: posição 5 vezes e velocidade 1 vez por segundo.
+                      if (!slow || tick % 2 == 0) seen = d.p + d.bias
+                      if (!slow || tick % 10 == 0) seenV = d.v
+                      tick++
+                      val s = pilot.step(PilotInput(f.toGeo(seen), d.h, d.heading, seenV.y, seenV.x, dt))
                       log += d.p to s
                       assertTrue(abs(s.command.vUp) <= 3.0 && hypot(s.command.vNorth, s.command.vEast) <= params.speedMs + 2.1 && abs(s.command.yawRateDeg) <= 30.0)
                       if (log.count { it.second.photo } >= stopAtPhoto) break
@@ -6181,7 +6222,7 @@ jobs:
                       val params = SurveyParams(heightM = r.nextDouble(30.0, 110.0), speedMs = r.nextDouble(3.0, 10.0), azimuthDeg = r.nextDouble(0.0, 360.0), marginM = 6.0, reverse = r.nextBoolean())
                       val plan = SurveyPlanner.plan(if (n % 2 == 0) rect else u, params)
                       val a = r.nextDouble(0.0, 2 * PI); val w = r.nextDouble(0.0, 8.0)
-                      val run = fly(plan, params, Drone(Vec2(r.nextDouble(-80.0, 280.0), r.nextDouble(-80.0, 300.0)), 4.0, r.nextDouble(0.0, 360.0), r, Vec2(cos(a) * w, sin(a) * w), noise = 1.0))
+                      val run = fly(plan, params, Drone(Vec2(r.nextDouble(-80.0, 280.0), r.nextDouble(-80.0, 300.0)), 4.0, r.nextDouble(0.0, 360.0), r, Vec2(cos(a) * w, sin(a) * w), noise = 1.0), slow = n % 3 != 0)
                       assertEquals("voo $n: ${run.last.fault}", PilotPhase.DONE, run.last.phase)
                       assertEquals("voo $n", plan.blocks[0].photos.size, run.photos.size)
                       val first = run.steps.indexOfFirst { it.second.target > 0 }
@@ -6474,7 +6515,7 @@ jobs:
           FIM_ARQ
           mkdir -p 'DennysMapper/docs'
           cat > 'DennysMapper/docs/ARQUITETURA.md' <<'FIM_ARQ'
-          # Arquitetura (versão 0.5.1)
+          # Arquitetura (versão 0.5.2)
 
           ```
           :app ─┬─ :core:planner ─── :core:geo
@@ -6502,7 +6543,9 @@ jobs:
 
           O andamento é salvo em `andamento.geojson` a cada foto. Ao mudar direção, altura ou contorno, `SurveyPlanner.plan` recebe as faixas prontas e planeja só o resto, com uma faixa de sobreposição.
 
-          Sem desvio de obstáculos. O que o drone faz se o app fechar no meio do voo ainda precisa ser verificado no simulador da aeronave.
+          Sem desvio de obstáculos. Se o app fechar no meio do voo, a expectativa é o drone ficar parado no ar, sem voltar sozinho (relato de outros projetos com Virtual Stick; falta confirmar neste aparelho): mude a chave de modo do controle para retomar.
+
+          O Mini 3 informa o dono do comando como UNKNOWN mesmo depois de entregá-lo (issue 829 da MSDK). Por isso vale `isVirtualStickEnable` com dono diferente de RC e OSDK, mais o modo de voo VIRTUAL_STICK quando informado.
 
           ## Situação
 
@@ -6618,6 +6661,7 @@ jobs:
           import dji.sdk.keyvalue.value.flightcontroller.FlightControlAuthority
           import dji.sdk.keyvalue.value.flightcontroller.FlightControlAuthorityChangeReason
           import dji.sdk.keyvalue.value.flightcontroller.FlightCoordinateSystem
+          import dji.sdk.keyvalue.value.flightcontroller.FlightMode
           import dji.sdk.keyvalue.value.flightcontroller.RollPitchControlMode
           import dji.sdk.keyvalue.value.flightcontroller.VerticalControlMode
           import dji.sdk.keyvalue.value.flightcontroller.VirtualStickFlightControlParam
@@ -6735,11 +6779,13 @@ jobs:
                   on(FlightControllerKey.KeyIsHomeLocationSet) { copy(homeSet = it) }
                   on(FlightControllerKey.KeyHomeLocation) { p ->
                       val ok = p != null && p.latitude in -90.0..90.0 && p.longitude in -180.0..180.0 && !(p.latitude == 0.0 && p.longitude == 0.0)
-                      copy(homeLat = p?.latitude.takeIf { ok }, homeLon = p?.longitude.takeIf { ok })
+                      // Uma leitura vazia no meio do voo não apaga a base conhecida; ela só some quando o drone desconecta.
+                      if (ok) copy(homeLat = p!!.latitude, homeLon = p.longitude) else this
                   }
                   on(FlightControllerKey.KeyIsFlying) { copy(flying = it) }
+                  on(FlightControllerKey.KeyFlightMode) { m -> copy(appMode = m?.let { it == FlightMode.VIRTUAL_STICK }) }
                   on(FlightControllerKey.KeyFlightModeString) { copy(flightMode = it) }
-                  on(FlightControllerKey.KeyFlightTimeInSeconds) { copy(flightTimeS = it) }
+                  on(FlightControllerKey.KeyFlightTimeInSeconds) { copy(flightTimeS = it?.div(10)) } // vem em décimos de segundo
                   on(FlightControllerKey.KeyGoHomeHeight) { copy(returnHeightM = it) }
                   on(FlightControllerKey.KeyFailsafeAction) { copy(lostSignalAction = it?.name) }
                   on(RemoteControllerKey.KeyBatteryInfo) { copy(controllerBattery = it?.batteryPercent?.takeIf { p -> p in 0..100 }) }
@@ -6830,8 +6876,10 @@ jobs:
 
               private val control = object : VirtualStickStateListener {
                   override fun onVirtualStickStateUpdate(stickState: VirtualStickState) {
-                      val mine = stickState.isVirtualStickEnable && stickState.currentFlightControlAuthorityOwner == FlightControlAuthority.MSDK
-                      _state.update { it.copy(appInControl = mine) }
+                      // O Mini 3 entrega o comando, mas informa o dono como UNKNOWN; só RC e OSDK significam que outro comanda.
+                      val owner: FlightControlAuthority? = stickState.currentFlightControlAuthorityOwner
+                      val mine = stickState.isVirtualStickEnable && owner != FlightControlAuthority.RC && owner != FlightControlAuthority.OSDK
+                      _state.update { it.copy(appInControl = mine, controlOwner = owner?.name) }
                   }
 
                   override fun onChangeReasonUpdate(reason: FlightControlAuthorityChangeReason) = _state.update { it.copy(controlReason = reason.name) }
@@ -7088,7 +7136,7 @@ jobs:
           git config user.email "actions@users.noreply.github.com"
           git add DennysMapper
           if [ -f assinatura.enc ]; then git add assinatura.enc; fi
-          git diff --cached --quiet || git commit -qm "Dennys Mapper 0.5.1"
+          git diff --cached --quiet || git commit -qm "Dennys Mapper 0.5.2"
           git push origin HEAD:main
       - name: Compilar e testar
         shell: bash
@@ -7110,7 +7158,7 @@ jobs:
         run: |
           gh release delete teste --cleanup-tag -y || true
           sleep 3
-          gh release create teste DennysMapper.apk --target main --prerelease --title "Dennys Mapper 0.5.1" --notes "Versao de teste. Ainda nao validada em voo."
+          gh release create teste DennysMapper.apk --target main --prerelease --title "Dennys Mapper 0.5.2" --notes "Versao de teste. Ainda nao validada em voo."
       - uses: actions/upload-artifact@v4
         with:
           name: dennys-mapper-debug
@@ -7126,7 +7174,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p saida
-          echo "0.5.1" > saida/versao.txt
+          echo "0.5.2" > saida/versao.txt
           bash DennysMapper/ferramentas/relatorio.sh saida compilacao
   abrir:
     name: Abrir num celular virtual
@@ -7159,6 +7207,6 @@ jobs:
         shell: bash
         run: |
           mkdir -p abertura
-          echo "0.5.1" > abertura/versao.txt
+          echo "0.5.2" > abertura/versao.txt
           cat abertura/resultado.md >> "$GITHUB_STEP_SUMMARY" || true
           bash DennysMapper/ferramentas/relatorio.sh abertura abertura
