@@ -1,4 +1,4 @@
-name: Dennys Mapper 0.5.0
+name: Dennys Mapper 0.5.1
 on:
   push:
     branches: [main]
@@ -47,7 +47,7 @@ jobs:
           cat > 'DennysMapper/README.md' <<'FIM_ARQ'
           # Dennys Mapper
 
-          Planejamento de mapeamento aéreo para Android, offline, com foco agrícola. Versão 0.5.0.
+          Planejamento de mapeamento aéreo para Android, offline, com foco agrícola. Versão 0.5.1.
 
           > A integração DJI usa a SDK oficial e exige uma App Key (ver `docs/ARQUITETURA.md`). Conexão, vídeo e voo manual já funcionaram no Mini 3 com RC-N1. O voo automático (0.5.0) só foi testado em simulação de computador.
 
@@ -137,7 +137,7 @@ jobs:
                   targetSdk = 35
                   // Cada compilação no GitHub recebe um número maior, para o Android aceitar a atualização por cima.
                   versionCode = 100 + (System.getenv("BUILD_NUMBER")?.toIntOrNull() ?: 0)
-                  versionName = "0.5.0"
+                  versionName = "0.5.1"
 
                   // App Key da DJI: criada em developer.dji.com para o pacote br.com.dennysmapper.
                   // Fica fora do código, na variável de ambiente (ou segredo do GitHub) DJI_APP_KEY.
@@ -6474,7 +6474,7 @@ jobs:
           FIM_ARQ
           mkdir -p 'DennysMapper/docs'
           cat > 'DennysMapper/docs/ARQUITETURA.md' <<'FIM_ARQ'
-          # Arquitetura (versão 0.5.0)
+          # Arquitetura (versão 0.5.1)
 
           ```
           :app ─┬─ :core:planner ─── :core:geo
@@ -6961,6 +6961,25 @@ jobs:
           exit 0
           FIM_ARQ
           mkdir -p 'DennysMapper/ferramentas'
+          cat > 'DennysMapper/ferramentas/assinatura.sh' <<'FIM_ARQ'
+          #!/bin/bash
+          # Mantém a mesma assinatura em toda compilação; se ela mudar, o Android recusa atualizar o app por cima.
+          # O arquivo assinatura.enc fica no repositório, cifrado com o segredo DJI_APP_KEY. uso: assinatura.sh PASTA_DO_REPOSITORIO
+          enc="$1/assinatura.enc"; key="$HOME/.android/debug.keystore"; mkdir -p "$HOME/.android"
+          if [ -z "$DJI_APP_KEY" ]; then echo "Sem o segredo DJI_APP_KEY a assinatura não pode ser guardada"; exit 0; fi
+          cifra() { openssl enc -aes-256-cbc -pbkdf2 -iter 300000 -pass env:DJI_APP_KEY "$@"; }
+          if [ -f "$enc" ]; then
+            # Parar é melhor do que gerar um APK que não instala por cima.
+            cifra -d -in "$enc" -out "$key.novo" || { rm -f "$key.novo"; echo "::error::A assinatura guardada não abriu. O segredo DJI_APP_KEY mudou?"; exit 1; }
+            mv "$key.novo" "$key"; echo "Assinatura recuperada do repositório"
+          else
+            [ -f "$key" ] || keytool -genkeypair -keystore "$key" -storepass android -keypass android -alias androiddebugkey -dname "CN=Android Debug,O=Android,C=US" -keyalg RSA -keysize 2048 -validity 10950
+            cifra -salt -in "$key" -out "$enc" || exit 1
+            echo "Assinatura guardada no repositório"
+          fi
+          keytool -list -keystore "$key" -storepass android -alias androiddebugkey >/dev/null || { echo "::error::Assinatura inválida"; exit 1; }
+          FIM_ARQ
+          mkdir -p 'DennysMapper/ferramentas'
           cat > 'DennysMapper/ferramentas/conferir.sh' <<'FIM_ARQ'
           #!/bin/bash
           # Confere o APK gerado. uso: conferir.sh APK PASTA_DO_PROJETO
@@ -6981,6 +7000,8 @@ jobs:
           bad=$(grep -oE ' (failures|errors)="[0-9]+"' <<<"$suites" | tr -dc '0-9\n' | awk '{s+=$1} END {print s+0}')
           check "Testes com falha (de $total)" "$bad" "0"
           if [ -n "$DJI_APP_KEY" ]; then echo "- ✅ Chave da DJI: incluída"; else echo "- ⚠️ Chave da DJI: ainda não cadastrada. O app planeja, mas não conecta ao drone"; fi
+          signer=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          echo "- Assinatura: $("$signer" verify --print-certs "$apk" | sed -n "s/.*certificate SHA-256 digest: //p" | head -1)"
           [ $ok = 1 ]
           FIM_ARQ
           mkdir -p 'DennysMapper/ferramentas'
@@ -7056,13 +7077,18 @@ jobs:
           kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
           kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
           FIM_ARQ
+      - name: Manter a mesma assinatura
+        shell: bash
+        run: |
+          bash DennysMapper/ferramentas/assinatura.sh .
       - name: Guardar o codigo no repositorio
         shell: bash
         run: |
           git config user.name "Dennys Mapper"
           git config user.email "actions@users.noreply.github.com"
           git add DennysMapper
-          git diff --cached --quiet || git commit -qm "Dennys Mapper 0.5.0"
+          if [ -f assinatura.enc ]; then git add assinatura.enc; fi
+          git diff --cached --quiet || git commit -qm "Dennys Mapper 0.5.1"
           git push origin HEAD:main
       - name: Compilar e testar
         shell: bash
@@ -7084,7 +7110,7 @@ jobs:
         run: |
           gh release delete teste --cleanup-tag -y || true
           sleep 3
-          gh release create teste DennysMapper.apk --target main --prerelease --title "Dennys Mapper 0.5.0" --notes "Versao de teste. Ainda nao validada em voo."
+          gh release create teste DennysMapper.apk --target main --prerelease --title "Dennys Mapper 0.5.1" --notes "Versao de teste. Ainda nao validada em voo."
       - uses: actions/upload-artifact@v4
         with:
           name: dennys-mapper-debug
@@ -7100,7 +7126,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p saida
-          echo "0.5.0" > saida/versao.txt
+          echo "0.5.1" > saida/versao.txt
           bash DennysMapper/ferramentas/relatorio.sh saida compilacao
   abrir:
     name: Abrir num celular virtual
@@ -7133,6 +7159,6 @@ jobs:
         shell: bash
         run: |
           mkdir -p abertura
-          echo "0.5.0" > abertura/versao.txt
+          echo "0.5.1" > abertura/versao.txt
           cat abertura/resultado.md >> "$GITHUB_STEP_SUMMARY" || true
           bash DennysMapper/ferramentas/relatorio.sh abertura abertura
