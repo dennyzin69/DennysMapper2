@@ -8,6 +8,12 @@ import android.graphics.Path
 import android.graphics.PointF
 import android.graphics.RectF
 import android.view.MotionEvent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -16,18 +22,23 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import br.com.dennysmapper.app.Area
 import br.com.dennysmapper.app.BaseMap
+import br.com.dennysmapper.app.MapProbe
 import br.com.dennysmapper.app.MapStyles
 import br.com.dennysmapper.app.route
 import br.com.dennysmapper.drone.DroneState
 import br.com.dennysmapper.geo.GeoPoint
+import br.com.dennysmapper.geo.GeoPolygon
 import br.com.dennysmapper.geo.Handle
 import br.com.dennysmapper.geo.Measure
 import br.com.dennysmapper.geo.PolygonEditor
@@ -35,7 +46,11 @@ import br.com.dennysmapper.gis.Feature
 import br.com.dennysmapper.gis.Geometry
 import br.com.dennysmapper.gis.Gis
 import br.com.dennysmapper.gis.GisFormat
+import br.com.dennysmapper.planner.CoverageReport
 import br.com.dennysmapper.planner.SurveyPlan
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
@@ -74,7 +89,7 @@ class MapHandle {
     }
 }
 
-private val SOURCES = listOf("dm-areas", "dm-rotulos", "dm-rota", "dm-trajeto", "dm-desenho", "dm-pontos", "dm-marcas", "dm-drone")
+private val SOURCES = listOf("dm-areas", "dm-falhas", "dm-fotos", "dm-rotulos", "dm-rota", "dm-trajeto", "dm-desenho", "dm-pontos", "dm-marcas", "dm-drone")
 private const val EMPTY = "{\"type\":\"FeatureCollection\",\"features\":[]}"
 private fun json(f: List<Feature>) = if (f.isEmpty()) EMPTY else String(Gis.write(GisFormat.GEOJSON, f, "mapa").bytes)
 private fun line(p: List<GeoPoint>) = if (p.size < 2) emptyList() else listOf(Feature(Geometry.Line(p)))
@@ -95,6 +110,7 @@ fun MapCanvas(
     track: List<GeoPoint> = emptyList(),
     drone: DroneState? = null,
     next: GeoPoint? = null,
+    coverage: CoverageReport? = null,
     draw: DrawActions? = null,
     onTap: (GeoPoint) -> Unit = {},
 ) {
@@ -197,6 +213,7 @@ fun MapCanvas(
             BaseMap.STREETS -> Style.Builder().fromUri(MapStyles.STREETS_URL)
             BaseMap.CUSTOM -> Style.Builder().fromJson(MapStyles.custom(customTiles))
             BaseMap.SATELLITE -> Style.Builder().fromJson(MapStyles.satellite)
+            BaseMap.TERRAIN -> Style.Builder().fromJson(MapStyles.terrain)
         }
         m.setStyle(builder) { s -> addLayers(s, density); style = s }
     }
@@ -215,6 +232,11 @@ fun MapCanvas(
         })
     }
     LaunchedEffect(style, plan) { put("dm-rota", plan?.blocks.orEmpty().flatMap { b -> line(b.waypoints.map { it.point.copy(alt = null) }) }) }
+    LaunchedEffect(style, coverage) {
+        // Contornos de milhares de fotos deixariam o mapa lento e ilegível; a análise continua usando todas.
+        put("dm-fotos", coverage?.footprints.orEmpty().take(1500).map { Feature(Geometry.Line(it + it.first())) })
+        put("dm-falhas", coverage?.weakCells.orEmpty().take(8000).map { Feature(Geometry.Polygon(GeoPolygon(it.corners)), null, mapOf("cor" to if (it.photos == 0) "#FF3B3B" else "#FFB000")) })
+    }
     LaunchedEffect(style, track) { put("dm-trajeto", line(track.map { it.copy(alt = null) })) }
     LaunchedEffect(style, editor, picked) {
         val d = editor?.draft
@@ -234,7 +256,20 @@ fun MapCanvas(
         put("dm-drone", if (drone?.lat != null && drone.lon != null) listOf(Feature(Geometry.Point(GeoPoint(drone.lat!!, drone.lon!!)), null, mapOf("rumo" to (drone.headingDeg ?: 0.0)))) else emptyList())
     }
 
-    AndroidView(factory = { view }, modifier = modifier)
+    var problem by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(handle.map, base, customTiles) {
+        problem = null
+        val m = handle.map ?: return@LaunchedEffect
+        while (true) {
+            val at = m.cameraPosition.target
+            problem = withContext(Dispatchers.IO) { MapProbe.problem(context.applicationContext, base, customTiles, at?.latitude ?: -14.2, at?.longitude ?: -51.9) }
+            delay(if (problem == null) 120_000L else 15_000L)
+        }
+    }
+    Box(modifier) {
+        AndroidView(factory = { view }, modifier = Modifier.fillMaxSize())
+        problem?.let { Glass(Modifier.align(Alignment.TopCenter).padding(10.dp).widthIn(max = 420.dp), padding = 10.dp, fill = Color(0xF0151C20)) { Text(it, color = Amber, style = MaterialTheme.typography.bodySmall) } }
+    }
 }
 
 private fun addLayers(s: Style, density: Float) {
@@ -243,6 +278,8 @@ private fun addLayers(s: Style, density: Float) {
     fun color() = Expression.toColor(Expression.get("cor"))
     s.addLayer(FillLayer("dm-areas-f", "dm-areas").withProperties(fillColor(color()), fillOpacity(Expression.get("opac"))))
     s.addLayer(LineLayer("dm-areas-l", "dm-areas").withProperties(lineColor(color()), lineWidth(Expression.get("larg"))))
+    s.addLayer(FillLayer("dm-falhas-f", "dm-falhas").withProperties(fillColor(color()), fillOpacity(0.45f)))
+    s.addLayer(LineLayer("dm-fotos-l", "dm-fotos").withProperties(lineColor("#7DB3FF"), lineWidth(0.8f), lineOpacity(0.55f)))
     s.addLayer(LineLayer("dm-rota-l", "dm-rota").withProperties(lineColor("#5BD6A8"), lineWidth(2f), lineJoin("round")))
     s.addLayer(LineLayer("dm-trajeto-l", "dm-trajeto").withProperties(lineColor("#FF6B8B"), lineWidth(3f), lineJoin("round")))
     s.addLayer(LineLayer("dm-desenho-l", "dm-desenho").withProperties(lineColor("#FFFFFF"), lineWidth(2.5f), lineJoin("round")))

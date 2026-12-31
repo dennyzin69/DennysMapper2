@@ -1,4 +1,4 @@
-# Arquitetura (versão 0.3.0)
+# Arquitetura (versão 0.4.0)
 
 ```
 :app ─┬─ :core:planner ─── :core:geo
@@ -20,19 +20,21 @@ O app não envia comandos de Virtual Stick. O único comando de voo é o retorno
 
 ## Situação
 
-| Função | Situação |
-|---|---|
-| Registro da SDK, USB, telemetria, vídeo, foto, gravação, gimbal, retorno | Escrito com as interfaces oficiais. **Falta testar com o Mini 3** |
-| Disparo por intervalo | Escrito. Confirmar no Mini 3 se 255 significa contínuo |
-| Desenho, edição, furos, desfazer, dados da área | Pronto |
-| Mapa de satélite (10 m), ruas, fonte própria, regiões offline | Pronto, falta testar em campo |
-| Missão em grade, girar linhas, salvar, duplicar, exportar | Pronto |
-| Navegação assistida com alertas | Pronta, falta testar em campo |
-| Exposição, ISO, obturador | Não iniciado |
-| Waypoints manuais, órbita, inspeção, fachada | Não iniciado |
-| Registro de voo, vínculo de fotos com GPS | Não iniciado (o trajeto aparece no mapa, mas não é salvo) |
-| Medição avulsa, terreno, modo demonstração | Não iniciado |
-| Virtual Stick | Não iniciado. Só depois de validar telemetria e perda de sinal no aparelho |
+| Função | Situação | Onde |
+|---|---|---|
+| Desenho, edição, furos, desfazer, dados da área | Pronto | `PolygonEditor`, `MapsScreen` |
+| KML, KMZ, SHP, GeoJSON, GPX | Pronto | `:core:gis-io` |
+| Missão em grade, salvar, duplicar, exportar | Pronto | `SurveyPlanner`, `MissionsScreen` |
+| Cobertura das fotos e falhas | Novo na 0.4.0 | `Coverage` |
+| Autonomia e baterias | Novo na 0.4.0 | `Autonomy` |
+| Tela horizontal com painéis que não cobrem o mapa | Refeito na 0.4.0 | `AppShell`, `FlyScreen` |
+| Satélite, ruas, terreno, regiões offline, aviso de erro | Corrigido na 0.4.0 | `OfflineMaps`, `MapCanvas` |
+| SDK da DJI: registro, telemetria, vídeo, câmera, gimbal, retorno | Escrito. **Falta testar com o Mini 3** | `:drone:dji` |
+| Navegação assistida | Pronta, falta testar em campo | `RouteGuide` |
+| Qualidade das fotos, registro por foto (CSV) | Não iniciado | |
+| Recuperação de missão, relatório PDF | Não iniciado | |
+| Comparação e GeoTIFF, backup, exportação em lote | Não iniciado | |
+| Waypoints, órbita, fachada, Virtual Stick | Não iniciado | |
 
 ## App Key da DJI
 
@@ -42,6 +44,8 @@ O app não envia comandos de Virtual Stick. O único comando de voo é o retorno
 
 ## Mapas
 
-- Satélite: Sentinel-2 cloudless 2016, EOX, CC BY 4.0. Resolução de 10 m.
+- Satélite: Sentinel-2 cloudless 2016 (camada `s2cloudless_3857`), EOX, CC BY 4.0. Resolução de 10 m.
+- Terreno: Terrain Light, EOX, com dados OpenStreetMap.
+- Alta resolução: chave do MapTiler ou endereço próprio, em Ajustes. Só com internet, porque o download depende da licença.
 - Ruas: OpenFreeMap, dados OpenStreetMap.
 - Zonas de restrição aérea não são exibidas.

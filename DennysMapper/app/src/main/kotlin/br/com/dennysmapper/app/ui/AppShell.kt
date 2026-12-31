@@ -1,7 +1,10 @@
 package br.com.dennysmapper.app.ui
 
+import android.app.Activity
+import android.content.pm.ActivityInfo
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -19,10 +22,17 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import br.com.dennysmapper.app.AppViewModel
+import br.com.dennysmapper.app.BaseMap
 import br.com.dennysmapper.app.R
 import br.com.dennysmapper.app.UiState
 import br.com.dennysmapper.drone.DroneState
@@ -40,48 +50,101 @@ fun AppShell(vm: AppViewModel = viewModel()) {
     val s by vm.state.collectAsState()
     val d by vm.drone.state.collectAsState()
     var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
+    val view = LocalView.current
     Surface(Modifier.fillMaxSize(), color = Night) {
-        Box(Modifier.fillMaxSize()) {
-            Crossfade(tab, label = "tela") { t ->
-                when (t) {
-                    Tab.HOME -> HomeScreen(vm, s, d) { tab = it }
-                    Tab.FLY -> FlyScreen(vm, s, d) { tab = Tab.MISSIONS }
-                    Tab.MISSIONS -> MissionsScreen(vm, s) { tab = it }
-                    Tab.MAPS -> MapsScreen(vm, s) { tab = Tab.MISSIONS }
-                    Tab.SETTINGS -> SettingsScreen(vm, s, d)
+        BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))) {
+            val wide = maxWidth > maxHeight
+            // Na horizontal cada linha conta: as barras do Android somem e voltam ao deslizar a borda.
+            LaunchedEffect(wide) {
+                (view.context as? Activity)?.window?.let { w ->
+                    WindowCompat.getInsetsController(w, view).run {
+                        systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                        if (wide) hide(WindowInsetsCompat.Type.systemBars()) else show(WindowInsetsCompat.Type.systemBars())
+                    }
                 }
             }
-            Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            LaunchedEffect(s.landscape) {
+                (view.context as? Activity)?.requestedOrientation = if (s.landscape) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
+            // A navegação tem área própria: nada do conteúdo passa por baixo dela.
+            Box(Modifier.fillMaxSize().padding(start = if (wide) RAIL else 0.dp, bottom = if (wide) 0.dp else BAR)) {
+                Crossfade(tab, label = "tela") { t ->
+                    when (t) {
+                        Tab.HOME -> HomeScreen(vm, s, d) { tab = it }
+                        Tab.FLY -> FlyScreen(vm, s, d) { tab = Tab.MISSIONS }
+                        Tab.MISSIONS -> MissionsScreen(vm, s) { tab = it }
+                        Tab.MAPS -> MapsScreen(vm, s) { tab = Tab.MISSIONS }
+                        Tab.SETTINGS -> SettingsScreen(vm, s, d)
+                    }
+                }
                 s.message?.let { m ->
                     LaunchedEffect(m) { delay(6000); vm.say(null) }
-                    Glass(Modifier.clickable { vm.say(null) }.padding(bottom = 8.dp)) { Text(m, style = MaterialTheme.typography.bodyMedium) }
+                    Glass(Modifier.align(Alignment.BottomCenter).padding(12.dp).widthIn(max = 480.dp).clickable { vm.say(null) }, fill = Color(0xF5151C20)) { Text(m, style = MaterialTheme.typography.bodyMedium) }
                 }
-                NavBar(tab) { tab = it }
+            }
+            if (wide) Column(Modifier.align(Alignment.CenterStart).width(RAIL).fillMaxHeight().background(BarColor), verticalArrangement = Arrangement.SpaceEvenly) {
+                Tab.entries.forEach { NavItem(it, it == tab, Modifier.fillMaxWidth()) { tab = it } }
+            } else Row(Modifier.align(Alignment.BottomCenter).height(BAR).fillMaxWidth().background(BarColor), verticalAlignment = Alignment.CenterVertically) {
+                Tab.entries.forEach { NavItem(it, it == tab, Modifier.weight(1f)) { tab = it } }
             }
         }
     }
 }
 
-/** Espaço que as telas reservam para a barra de navegação. */
-val NAV_SPACE = 84.dp
+private val RAIL = 72.dp
+private val BAR = 64.dp
+private val BarColor = Color(0xFF11181C)
 
 @Composable
-private fun NavBar(selected: Tab, onSelect: (Tab) -> Unit) = Glass(Modifier.widthIn(max = 480.dp).fillMaxWidth(), corner = 28.dp, padding = 4.dp) {
-    Row {
-        Tab.entries.forEach { t ->
-            val color = if (t == selected) Mint else Soft
-            Column(Modifier.weight(1f).clickable { onSelect(t) }.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(painterResource(t.icon), contentDescription = null, tint = color, modifier = Modifier.size(24.dp))
-                Text(t.label, style = MaterialTheme.typography.labelSmall, color = color, maxLines = 1)
-            }
+private fun NavItem(t: Tab, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val color = if (on) Mint else Soft
+    Column(modifier.clickable(onClick = onClick).padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(painterResource(t.icon), contentDescription = null, tint = color, modifier = Modifier.size(24.dp))
+        Text(t.label, style = MaterialTheme.typography.labelSmall, color = color, maxLines = 1)
+    }
+}
+
+/**
+ * Área principal com painel lateral (horizontal) ou inferior (vertical). O painel nunca cobre a área
+ * principal: ao abrir, ela encolhe; ao recolher, ela ocupa tudo.
+ */
+@Composable
+fun PanelLayout(main: @Composable BoxScope.() -> Unit, panel: @Composable ColumnScope.() -> Unit) = BoxWithConstraints(Modifier.fillMaxSize().background(Night)) {
+    val wide = maxWidth > maxHeight
+    var open by rememberSaveable { mutableStateOf(true) }
+    val side = if (wide && open) (maxWidth * 0.4f).coerceIn(240.dp, 320.dp) else 0.dp
+    val bottom = if (!wide && open) maxHeight * 0.45f else 0.dp
+    Box(Modifier.fillMaxSize().padding(end = side, bottom = bottom)) {
+        main()
+        GlassButton(if (open) "Ocultar" else "Painel", Modifier.align(Alignment.BottomEnd).padding(8.dp)) { open = !open }
+    }
+    if (open) Column(
+        Modifier.align(if (wide) Alignment.CenterEnd else Alignment.BottomCenter)
+            .then(if (wide) Modifier.width(side).fillMaxHeight() else Modifier.height(bottom).fillMaxWidth())
+            .background(Color(0xFF11181C)).imePadding().verticalScroll(rememberScrollState()).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp), content = panel,
+    )
+}
+
+/** Botões lado a lado, com a mesma largura, em quantas linhas forem necessárias. */
+@Composable
+fun <T> ButtonGrid(items: List<T>, columns: Int = 2, button: @Composable (T, Modifier) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    items.chunked(columns).forEach { row ->
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            row.forEach { button(it, Modifier.weight(1f)) }
+            repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
         }
     }
 }
+
+@Composable
+fun LayerPicker(base: BaseMap, customTiles: String, onPick: (BaseMap) -> Unit) =
+    ButtonGrid(BaseMap.entries.filter { it != BaseMap.CUSTOM || customTiles.isNotBlank() }) { b, m -> GlassButton(b.label, m, active = b == base) { onPick(b) } }
 
 @Composable
 fun ScrollScreen(content: @Composable ColumnScope.() -> Unit) = GlassBackdrop {
     Column(
-        Modifier.align(Alignment.TopCenter).widthIn(max = 640.dp).fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().padding(16.dp).padding(bottom = NAV_SPACE + 24.dp),
+        Modifier.align(Alignment.TopCenter).widthIn(max = 640.dp).fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp), content = content,
     )
 }

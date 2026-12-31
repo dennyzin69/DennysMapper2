@@ -4,14 +4,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import br.com.dennysmapper.app.*
@@ -25,7 +23,11 @@ fun MissionsScreen(vm: AppViewModel, s: UiState, go: (Tab) -> Unit) {
     val area = s.area
     var base by rememberSaveable { mutableStateOf(BaseMap.SATELLITE) }
     var exporting by remember { mutableStateOf(false) }
-    ScrollScreen {
+    val handle = remember { MapHandle() }
+    LaunchedEffect(handle.map, area?.id, area?.polygon) { handle.fit(area?.polygon?.outer ?: s.areas.flatMap { it.polygon.outer }, 60) }
+    PanelLayout(main = {
+        MapCanvas(handle, base, s.customTiles, if (area == null) s.areas else listOf(area), area?.id, s.plan, Modifier.fillMaxSize(), coverage = s.coverage)
+    }) {
         if (s.areas.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             s.areas.take(100).forEach { a -> GlassButton(a.name, active = a.id == s.selectedId) { vm.select(a.id) } }
         }
@@ -34,33 +36,29 @@ fun MissionsScreen(vm: AppViewModel, s: UiState, go: (Tab) -> Unit) {
             Text("Selecione uma área acima, ou desenhe e importe em Mapas.", color = Soft, modifier = Modifier.padding(vertical = 8.dp))
             GlassButton("Abrir mapas") { go(Tab.MAPS) }
         } else {
-            val handle = remember { MapHandle() }
-            LaunchedEffect(handle.map, area.id, area.polygon) { handle.fit(area.polygon.outer, 60) }
-            Box(Modifier.fillMaxWidth().height(340.dp).clip(RoundedCornerShape(22.dp))) {
-                MapCanvas(handle, base, s.customTiles, listOf(area), area.id, s.plan, Modifier.fillMaxSize())
-                GlassButton(if (base == BaseMap.SATELLITE) "Ruas" else "Satélite", Modifier.align(Alignment.TopEnd).padding(10.dp)) { base = if (base == BaseMap.SATELLITE) BaseMap.STREETS else BaseMap.SATELLITE }
-            }
             Glass(Modifier.fillMaxWidth()) {
                 val angle = s.plan?.azimuthDeg ?: s.form.azimuth.replace(',', '.').toDoubleOrNull() ?: 0.0
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Direção das linhas: ${num(angle % 180, 0)}°", Modifier.weight(1f))
-                    GlassButton("Automática", active = s.form.azimuth.isBlank()) { vm.edit(s.form.copy(azimuth = "")) }
-                }
+                Text("Direção das linhas: ${num(angle % 180, 0)}°")
                 Slider(value = (angle % 180).toFloat(), onValueChange = { vm.edit(s.form.copy(azimuth = it.toInt().toString())) }, valueRange = 0f..179f)
+                GlassButton("Escolher a melhor direção", Modifier.fillMaxWidth(), active = s.form.azimuth.isBlank()) { vm.edit(s.form.copy(azimuth = "")) }
             }
             s.planError?.let { Text(it, color = Danger) }
-            s.plan?.let { Results(it) }
-            Fields(s.form, vm::edit)
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GlassButton("Salvar missão", enabled = s.plan != null, active = s.plan != null) { vm.saveMission() }
-                GlassButton("Exportar", enabled = s.plan != null) { exporting = true }
-                GlassButton("Ir para o voo", enabled = s.plan != null) { go(Tab.FLY) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GlassButton("Salvar missão", Modifier.weight(1f), enabled = s.plan != null, active = s.plan != null) { vm.saveMission() }
+                GlassButton("Exportar", Modifier.weight(1f), enabled = s.plan != null) { exporting = true }
             }
+            GlassButton("Ir para o voo", Modifier.fillMaxWidth(), enabled = s.plan != null) { go(Tab.FLY) }
+            s.plan?.let { Results(it) }
+            CoveragePanel(vm, s)
+            Fields(s.form, vm::edit)
+            s.plan?.let { AutonomyPanel(s.form, it, vm::edit) }
             Glass(Modifier.fillMaxWidth()) {
                 Title("Execução no DJI Mini 3")
                 Text("Navegação assistida: o app mostra o próximo ponto, o desvio e dispara as fotos, e você pilota. O Mini 3 não aceita missão Waypoint automática.", color = Soft, modifier = Modifier.padding(top = 6.dp))
             }
         }
+        Title("Camada do mapa")
+        LayerPicker(base, s.customTiles) { base = it }
         if (s.missions.isNotEmpty()) Glass(Modifier.fillMaxWidth()) {
             Title("Missões salvas")
             s.missions.forEach { m ->
@@ -87,9 +85,55 @@ private fun Results(p: SurveyPlan) = Glass(Modifier.fillMaxWidth()) {
         "Linhas" to "${p.lineCount}", "Fotos (estimativa)" to "${p.photoCount}",
         "Distância" to "${num(p.distanceM / 1000, 2)} km", "Tempo (estimativa)" to "${num(p.estimatedTimeS / 60, 0)} min",
         "Entre fotos" to "${num(p.geometry.photoSpacingM)} m · ${num(p.photoIntervalS)} s", "Entre linhas" to "${num(p.lineSpacingM)} m",
-        "Baterias (estimativa)" to "${p.estimatedBatteries}", "Velocidade máxima" to "${num(p.geometry.maxSpeedMs)} m/s",
+        "Velocidade máxima" to "${num(p.geometry.maxSpeedMs)} m/s",
     ))
     p.warnings.forEach { Text(it, color = Amber, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp)) }
+}
+
+@Composable
+private fun CoveragePanel(vm: AppViewModel, s: UiState) = Glass(Modifier.fillMaxWidth()) {
+    Title("Cobertura das fotos")
+    GlassButton(if (s.showCoverage) "Esconder cobertura" else "Ver cobertura no mapa", Modifier.fillMaxWidth().padding(vertical = 8.dp), enabled = s.plan != null, active = s.showCoverage) { vm.toggleCoverage() }
+    if (s.showCoverage) {
+        NumberField("Inclinação do gimbal (°)", s.form.gimbal, Modifier.fillMaxWidth()) { vm.edit(s.form.copy(gimbal = it)) }
+        val c = s.coverage
+        if (c == null) Text("Calculando…", color = Soft, modifier = Modifier.padding(top = 8.dp)) else {
+            Spacer(Modifier.height(10.dp))
+            MetricGrid(listOf(
+                "Coberta por foto" to "${num(c.covered * 100)}%", "Com 3 fotos ou mais" to "${num(c.reconstructable * 100)}%",
+                "Sem foto" to "${num(c.uncoveredHa, 2)} ha", "Com menos de 3" to "${num(c.weakHa, 2)} ha",
+            ))
+            Text(
+                when {
+                    c.uncoveredHa > 0 -> "Os trechos em vermelho não aparecem em nenhuma foto e precisam de novas linhas. Reduza a margem ou aumente a sobreposição lateral."
+                    c.weakHa > 0 -> "Em amarelo, trechos com menos de 3 fotos: podem sair com falhas no ortomosaico."
+                    else -> "Toda a área aparece em 3 fotos ou mais."
+                }, color = if (c.weakHa > 0) Amber else Mint, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp),
+            )
+            if (c.footprints.size > 1500) Text("O mapa desenha as primeiras 1.500 fotos; a conta usa todas.", color = Soft, style = MaterialTheme.typography.bodySmall)
+            Text("Estimativa para terreno plano.", color = Soft, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+private fun AutonomyPanel(f: Form, p: SurveyPlan, edit: (Form) -> Unit) = Glass(Modifier.fillMaxWidth()) {
+    Title("Baterias")
+    val r = remember(f, p) { runCatching { f.autonomy(p) } }
+    r.onSuccess { a ->
+        Text(
+            when {
+                a.batteries == null -> "Uma bateria não chega para ir até a área e voltar com essa reserva."
+                a.enough -> "Estimativa: ${a.batteries} bateria(s). Você tem o suficiente."
+                else -> "Estimativa: ${a.batteries} baterias. Faltam ${a.batteries!! - (f.batteries.toIntOrNull() ?: 0)}."
+            }, color = if (a.enough) Mint else Amber, modifier = Modifier.padding(vertical = 8.dp),
+        )
+        MetricGrid(listOf("Mapeamento total" to "${num(a.workTimeS / 60, 0)} min", "Útil por bateria" to "${num(a.usefulPerBatteryS / 60, 0)} min"))
+    }.onFailure { Text(it.message.orEmpty(), color = Danger, modifier = Modifier.padding(vertical = 8.dp)) }
+    FieldRow("Autonomia real (min)", f.batteryMin, { edit(f.copy(batteryMin = it)) }, "Reserva (%)", f.reserve, { edit(f.copy(reserve = it)) })
+    FieldRow("Até a área (m)", f.ferry, { edit(f.copy(ferry = it)) }, "Parada por foto (s)", f.photoStop, { edit(f.copy(photoStop = it)) })
+    NumberField("Baterias que você tem", f.batteries, Modifier.fillMaxWidth()) { edit(f.copy(batteries = it)) }
+    Text("É uma estimativa, não uma garantia: vento, calor e bateria gasta reduzem o tempo. Volte sempre com reserva.", color = Soft, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
 }
 
 @Composable

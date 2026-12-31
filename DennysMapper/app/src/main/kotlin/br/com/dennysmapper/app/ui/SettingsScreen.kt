@@ -7,6 +7,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import br.com.dennysmapper.app.AppViewModel
+import br.com.dennysmapper.app.BuildConfig
 import br.com.dennysmapper.app.UiState
 import br.com.dennysmapper.drone.DroneState
 import br.com.dennysmapper.drone.SdkPhase
@@ -54,10 +55,17 @@ fun SettingsScreen(vm: AppViewModel, s: UiState, d: DroneState) = ScrollScreen {
     }
     Glass(Modifier.fillMaxWidth()) {
         Title("Satélite de alta resolução")
-        Text("O satélite incluído tem 10 m de resolução. Para ver detalhes, informe o endereço XYZ de um provedor que você tenha direito de usar.", color = Soft, modifier = Modifier.padding(vertical = 8.dp))
+        Text("O satélite incluído tem 10 m de resolução. Para ver detalhes, crie uma conta gratuita no MapTiler e cole aqui a sua chave, ou o endereço XYZ de outro provedor que você possa usar. O plano gratuito do MapTiler é para uso não comercial. Essa camada precisa de internet.", color = Soft, modifier = Modifier.padding(vertical = 8.dp))
         var url by remember(s.customTiles) { mutableStateOf(s.customTiles) }
-        OutlinedTextField(url, { url = it }, label = { Text("https://…/{z}/{x}/{y}…") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(url, { url = it }, label = { Text("Chave do MapTiler ou endereço") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         GlassButton("Salvar fonte", Modifier.padding(top = 10.dp)) { vm.setTiles(url) }
     }
+    Glass(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Text("Manter a tela na horizontal", Modifier.weight(1f))
+            androidx.compose.material3.Switch(checked = s.landscape, onCheckedChange = vm::setLandscape)
+        }
+    }
+    Text("Dennys Mapper ${BuildConfig.VERSION_NAME} · compilação ${BuildConfig.VERSION_CODE}", color = Soft)
     Text("Mapas não mostram zonas de restrição aérea. Consulte o DECEA antes de voar.", color = Amber)
 }

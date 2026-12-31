@@ -5,7 +5,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -76,53 +75,44 @@ fun MapsScreen(vm: AppViewModel, s: UiState, toMissions: () -> Unit) {
         if ((editor?.draft?.rings?.getOrNull(p.first)?.size ?: 0) <= p.second) picked = null
     }
 
-    Box(Modifier.fillMaxSize()) {
+    PanelLayout(main = {
         MapCanvas(handle, base, s.customTiles, s.areas, s.selectedId, null, Modifier.fillMaxSize(), editor = editor, editingId = s.editingId, picked = picked, draw = actions,
             onTap = { p -> vm.select(s.areas.lastOrNull { contains(it.polygon.outer, p) }?.id) })
-
-        Column(Modifier.statusBarsPadding().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BaseMap.entries.filter { it != BaseMap.CUSTOM || s.customTiles.isNotBlank() }.forEach { b -> GlassButton(b.label, active = b == base) { base = b } }
-                if (editor == null) GlassButton("Baixar para usar offline") { sheet = Sheet.OFFLINE }
+    }) {
+        if (editor != null) {
+            DrawingInfo(s, picked)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GlassButton("Desfazer", Modifier.weight(1f), enabled = editor.canUndo) { vm.edit { undo() } }
+                GlassButton("Refazer", Modifier.weight(1f), enabled = editor.canRedo) { vm.edit { redo() } }
             }
-            if (editor != null) Glass { DrawingInfo(s, picked) }
-        }
-
-        Column(
-            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp).padding(bottom = NAV_SPACE).widthIn(max = 560.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (editor != null) {
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GlassButton("Desfazer", enabled = editor.canUndo) { vm.edit { undo() } }
-                    GlassButton("Refazer", enabled = editor.canRedo) { vm.edit { redo() } }
-                    picked?.let { (r, i) -> GlassButton("Excluir vértice", color = Danger) { vm.edit { delete(r, i) }; picked = null } }
-                    if (editor.draft.open) GlassButton("Fechar contorno", enabled = editor.canClose) { vm.edit { close() } }
-                    else GlassButton("Criar furo") { picked = null; vm.edit { startHole() } }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GlassButton("Cancelar", Modifier.weight(1f)) { picked = null; vm.cancelDrawing() }
-                    GlassButton("Salvar área", Modifier.weight(1f), active = true) { picked = null; vm.finishDrawing() }
-                }
-            } else {
-                s.area?.let { a ->
-                    Glass(Modifier.fillMaxWidth()) {
-                        Text(a.name, style = MaterialTheme.typography.titleMedium, color = Ink)
-                        Text("${num(Measure.hectares(a.polygon), 2)} ha · perímetro ${num(Measure.perimeterM(a.polygon), 0)} m", color = Soft)
-                        Row(Modifier.padding(top = 10.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            GlassButton("Gerar missão", active = true) { toMissions() }
-                            GlassButton("Editar contorno") { vm.editSelected() }
-                            GlassButton("Dados") { sheet = Sheet.AREA }
-                            GlassButton("Exportar") { sheet = Sheet.EXPORT }
-                        }
+            if (editor.draft.open) GlassButton("Fechar contorno", Modifier.fillMaxWidth(), enabled = editor.canClose) { vm.edit { close() } }
+            else GlassButton("Criar furo", Modifier.fillMaxWidth()) { picked = null; vm.edit { startHole() } }
+            picked?.let { (r, i) -> GlassButton("Excluir vértice", Modifier.fillMaxWidth(), color = Danger) { vm.edit { delete(r, i) }; picked = null } }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GlassButton("Cancelar", Modifier.weight(1f)) { picked = null; vm.cancelDrawing() }
+                GlassButton("Salvar área", Modifier.weight(1f), active = true) { picked = null; vm.finishDrawing() }
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GlassButton("Desenhar área", Modifier.weight(1f)) { vm.startDrawing() }
+                GlassButton("Importar arquivo", Modifier.weight(1f)) { open.launch(arrayOf("*/*")) }
+            }
+            s.area?.let { a ->
+                Glass(Modifier.fillMaxWidth()) {
+                    Title(a.name)
+                    Text("${num(Measure.hectares(a.polygon), 2)} ha · perímetro ${num(Measure.perimeterM(a.polygon), 0)} m", color = Soft, modifier = Modifier.padding(bottom = 10.dp))
+                    GlassButton("Gerar missão", Modifier.fillMaxWidth().padding(bottom = 8.dp), active = true) { toMissions() }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        GlassButton("Editar", Modifier.weight(1f)) { vm.editSelected() }
+                        GlassButton("Dados", Modifier.weight(1f)) { sheet = Sheet.AREA }
                     }
+                    GlassButton("Exportar", Modifier.fillMaxWidth().padding(top = 8.dp)) { sheet = Sheet.EXPORT }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GlassButton("Desenhar área", Modifier.weight(1f)) { vm.startDrawing() }
-                    GlassButton("Importar arquivo", Modifier.weight(1f)) { open.launch(arrayOf("*/*")) }
-                }
-            }
+            } ?: Text("Toque num talhão do mapa para ver os dados dele.", color = Soft)
         }
+        Title("Camada do mapa")
+        LayerPicker(base, s.customTiles) { base = it }
+        if (editor == null) GlassButton("Baixar para usar offline", Modifier.fillMaxWidth()) { sheet = Sheet.OFFLINE }
     }
 
     when (sheet) {

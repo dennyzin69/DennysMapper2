@@ -20,6 +20,8 @@ import br.com.dennysmapper.gis.Feature
 import br.com.dennysmapper.gis.Geometry
 import br.com.dennysmapper.gis.Gis
 import br.com.dennysmapper.gis.GisFormat
+import br.com.dennysmapper.planner.Coverage
+import br.com.dennysmapper.planner.CoverageReport
 import br.com.dennysmapper.planner.Guidance
 import br.com.dennysmapper.planner.RouteGuide
 import br.com.dennysmapper.planner.SurveyPlan
@@ -45,6 +47,8 @@ data class UiState(
     val form: Form = Form(),
     val plan: SurveyPlan? = null,
     val planError: String? = null,
+    val showCoverage: Boolean = false,
+    val coverage: CoverageReport? = null,
     /** Desenho em andamento; [editingId] é a área sendo editada, ou null para uma nova. */
     val editor: PolygonEditor? = null,
     val editingId: String? = null,
@@ -56,6 +60,7 @@ data class UiState(
     val maxHeight: Double = 120.0,
     val maxDistance: Double = 500.0,
     val customTiles: String = "",
+    val landscape: Boolean = false,
     val message: String? = null,
 ) {
     val area: Area? get() = areas.firstOrNull { it.id == selectedId }
@@ -75,7 +80,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         _state.update {
-            it.copy(maxHeight = prefs.getFloat("altura", 120f).toDouble(), maxDistance = prefs.getFloat("distancia", 500f).toDouble(), customTiles = prefs.getString("mapa", "").orEmpty())
+            it.copy(maxHeight = prefs.getFloat("altura", 120f).toDouble(), maxDistance = prefs.getFloat("distancia", 500f).toDouble(), customTiles = prefs.getString("mapa", "").orEmpty(), landscape = prefs.getBoolean("horizontal", false))
         }
         viewModelScope.launch {
             val r = withContext(Dispatchers.IO) {
@@ -103,7 +108,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- Áreas e desenho ----------
 
-    fun select(id: String?) { stopGuide(); _state.update { it.copy(selectedId = id, plan = null, planError = null) }; replan() }
+    fun select(id: String?) { stopGuide(); _state.update { it.copy(selectedId = id, plan = null, planError = null, coverage = null) }; replan() }
     fun startDrawing() = _state.update { it.copy(editor = PolygonEditor(), editingId = null) }
     fun editSelected() = _state.update { s -> s.area?.let { s.copy(editor = PolygonEditor.of(it.polygon), editingId = it.id) } ?: s }
     fun edit(change: PolygonEditor.() -> PolygonEditor) = _state.update { s -> s.copy(editor = s.editor?.change()) }
@@ -210,8 +215,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val area = s.area ?: return
         planning = viewModelScope.launch {
             val r = withContext(Dispatchers.Default) { runCatching { SurveyPlanner.plan(area.polygon, s.form.toParams()) } }
-            _state.update { it.copy(plan = r.getOrNull(), planError = r.exceptionOrNull()?.message) }
+            _state.update { it.copy(plan = r.getOrNull(), planError = r.exceptionOrNull()?.message, coverage = null) }
+            val plan = r.getOrNull()
+            if (plan != null && _state.value.showCoverage) cover(area, plan, s.form)
         }
+    }
+
+    private suspend fun cover(area: Area, plan: SurveyPlan, form: Form) {
+        val r = withContext(Dispatchers.Default) { runCatching { val p = form.toParams(); Coverage.analyze(area.polygon, plan, p.camera, p.heightM, form.gimbalPitch()) } }
+        _state.update { it.copy(coverage = r.getOrNull(), message = r.exceptionOrNull()?.message ?: it.message) }
+    }
+
+    fun toggleCoverage() {
+        _state.update { it.copy(showCoverage = !it.showCoverage, coverage = null) }
+        if (_state.value.showCoverage) replan()
     }
 
     // ---------- Voo assistido ----------
@@ -271,8 +288,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(maxHeight = height, maxDistance = distance, message = "Limites salvos") }
     }
 
+    fun setLandscape(on: Boolean) { prefs.edit().putBoolean("horizontal", on).apply(); _state.update { it.copy(landscape = on) } }
+
     fun setTiles(url: String) {
-        val u = url.trim()
+        val typed = url.trim()
+        // Só a chave do MapTiler também serve: o app monta o endereço do satélite dele.
+        val u = if (Regex("[A-Za-z0-9_]{16,}").matches(typed)) "https://api.maptiler.com/tiles/satellite-v2/{z}/{x}/{y}.jpg?key=$typed" else typed
         if (u.isNotEmpty() && !(u.startsWith("https://") && listOf("{x}", "{y}", "{z}").all { it in u })) return say("O endereço precisa começar com https:// e conter {z}, {x} e {y}")
         prefs.edit().putString("mapa", u).apply()
         _state.update { it.copy(customTiles = u, message = "Fonte de mapa salva") }

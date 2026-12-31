@@ -21,8 +21,9 @@ android {
         // API 28: o leitor de Shapefile usa métodos de ByteBuffer ausentes antes dela.
         minSdk = 28
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.3.0"
+        // Cada compilação no GitHub recebe um número maior, para o Android aceitar a atualização por cima.
+        versionCode = 100 + (System.getenv("BUILD_NUMBER")?.toIntOrNull() ?: 0)
+        versionName = "0.4.0"
 
         // App Key da DJI: criada em developer.dji.com para o pacote br.com.dennysmapper.
         // Fica fora do código, na variável de ambiente (ou segredo do GitHub) DJI_APP_KEY.

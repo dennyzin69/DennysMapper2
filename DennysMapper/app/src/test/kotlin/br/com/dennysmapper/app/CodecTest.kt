@@ -20,9 +20,16 @@ class CodecTest {
     }
 
     @Test fun missaoGuardaTodosOsParametros() {
-        val m = Mission("x", "Voo 1", 1798557815000, area, Form("80,5", "6", "80", "75", "10", "35", raw = true, reverse = true))
+        val m = Mission("x", "Voo 1", 1798557815000, area, Form("80,5", "6", "80", "75", "10", "35", raw = true, reverse = true, gimbal = "-70", batteries = "5"))
         val r = Codec.decodeMissions(Codec.encodeMissions(listOf(m)))[0]
         assertEquals(m.copy(area = r.area), r)
         assertEquals(80.5, r.form.toParams().heightM, 1e-9)
+    }
+
+    @Test fun missaoDeVersaoAntigaAindaAbre() {
+        val old = String(Codec.encodeMissions(listOf(Mission("x", "Voo 1", 1L, area, Form()))))
+            .replace(Regex(",\"(gimbal|autonomia|reserva|deslocamento|parada_foto|baterias)\":\"[^\"]*\""), "")
+        assertTrue(!old.contains("autonomia"))
+        assertEquals(Form(), Codec.decodeMissions(old.toByteArray())[0].form)
     }
 }

@@ -1,11 +1,9 @@
 package br.com.dennysmapper.app.ui
 
-import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -13,7 +11,6 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -45,11 +42,11 @@ fun num(v: Double?, unit: String, digits: Int = 1): String = if (v == null) "—
  * Sobre vídeo e mapa não há desfoque: desfocar imagem ao vivo a cada quadro custaria bateria e fluidez em voo.
  */
 @Composable
-fun Glass(modifier: Modifier = Modifier, corner: Dp = 22.dp, padding: Dp = 14.dp, content: @Composable ColumnScope.() -> Unit) {
+fun Glass(modifier: Modifier = Modifier, corner: Dp = 22.dp, padding: Dp = 14.dp, fill: Color = Color(0xB811181C), content: @Composable ColumnScope.() -> Unit) {
     val shape = RoundedCornerShape(corner)
     Column(
         modifier.clip(shape)
-            .background(Color(0xB811181C))
+            .background(fill)
             .background(Brush.verticalGradient(listOf(Color(0x2EFFFFFF), Color(0x0AFFFFFF))))
             .border(1.dp, Brush.verticalGradient(listOf(Color(0x73FFFFFF), Color(0x14FFFFFF))), shape)
             .padding(padding),
@@ -57,13 +54,12 @@ fun Glass(modifier: Modifier = Modifier, corner: Dp = 22.dp, padding: Dp = 14.dp
     )
 }
 
-/** Fundo das telas sem mapa: manchas de luz desfocadas no Android 12 ou mais novo, gradiente simples nos demais. */
+/** Fundo das telas sem mapa: manchas de luz em gradiente radial, sem bordas e iguais em qualquer Android. */
 @Composable
 fun GlassBackdrop(content: @Composable BoxScope.() -> Unit) = Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF13201F), Night)))) {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        Box(Modifier.offset((-70).dp, 40.dp).size(260.dp).blur(90.dp).background(Color(0x5538D9C0), CircleShape))
-        Box(Modifier.align(Alignment.CenterEnd).offset(90.dp, 60.dp).size(280.dp).blur(100.dp).background(Color(0x40FFB84D), CircleShape))
-    }
+    fun glow(color: Color) = Brush.radialGradient(listOf(color, color.copy(alpha = 0f)))
+    Box(Modifier.offset((-160).dp, (-40).dp).requiredSize(460.dp).background(glow(Color(0x5538D9C0))))
+    Box(Modifier.align(Alignment.CenterEnd).offset(170.dp, 80.dp).requiredSize(480.dp).background(glow(Color(0x3DFFB84D))))
     content()
 }
 

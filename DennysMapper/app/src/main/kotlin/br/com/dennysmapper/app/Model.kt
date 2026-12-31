@@ -6,6 +6,8 @@ import br.com.dennysmapper.gis.Feature
 import br.com.dennysmapper.gis.Geometry
 import br.com.dennysmapper.gis.Gis
 import br.com.dennysmapper.gis.GisFormat
+import br.com.dennysmapper.planner.Autonomy
+import br.com.dennysmapper.planner.AutonomyInput
 import br.com.dennysmapper.planner.CameraProfile
 import br.com.dennysmapper.planner.SurveyParams
 import br.com.dennysmapper.planner.SurveyPlan
@@ -34,6 +36,13 @@ data class Form(
     val azimuth: String = "",
     val raw: Boolean = false,
     val reverse: Boolean = false,
+    /** Inclinação usada na visualização da cobertura. O planejador calcula as linhas para -90°. */
+    val gimbal: String = "-90",
+    val batteryMin: String = "25",
+    val reserve: String = "30",
+    val ferry: String = "200",
+    val photoStop: String = "0",
+    val batteries: String = "3",
 ) {
     private fun num(s: String, label: String) =
         s.trim().replace(',', '.').toDoubleOrNull() ?: throw IllegalArgumentException("Preencha o campo $label")
@@ -48,6 +57,13 @@ data class Form(
         azimuthDeg = if (azimuth.isBlank()) null else num(azimuth, "Direção"),
         reverse = reverse,
     )
+
+    fun gimbalPitch() = num(gimbal, "Gimbal").also { require(it in -90.0..-20.0) { "O gimbal deve ficar entre -90° e -20°" } }
+
+    fun autonomy(plan: SurveyPlan) = Autonomy.estimate(AutonomyInput(
+        plan.estimatedTimeS, plan.photoCount, num(speed, "Velocidade"), num(batteryMin, "Autonomia"), num(reserve, "Reserva") / 100,
+        num(ferry, "Deslocamento"), num(photoStop, "Parada por foto"), num(batteries, "Baterias").toInt(),
+    ))
 }
 
 data class Mission(val id: String, val name: String, val createdAt: Long, val area: Area, val form: Form)
@@ -69,14 +85,19 @@ object Codec {
     fun encodeMissions(list: List<Mission>) = Gis.write(GisFormat.GEOJSON, list.map { m ->
         m.area.toFeature(with(m.form) {
             mapOf("missao_id" to m.id, "missao" to m.name, "criada" to m.createdAt, "altura" to height, "velocidade" to speed, "frontal" to frontal,
-                "lateral" to side, "margem" to margin, "azimute" to azimuth, "raw" to raw, "inverter" to reverse)
+                "lateral" to side, "margem" to margin, "azimute" to azimuth, "raw" to raw, "inverter" to reverse,
+                "gimbal" to gimbal, "autonomia" to batteryMin, "reserva" to reserve, "deslocamento" to ferry, "parada_foto" to photoStop, "baterias" to batteries)
         })
     }, "missoes").bytes
 
     fun decodeMissions(bytes: ByteArray) = Gis.read(GisFormat.GEOJSON, bytes.inputStream()).features.map { f ->
         fun s(k: String) = f.properties[k]?.toString().orEmpty()
+        // Missões salvas por versões antigas não têm os campos novos.
+        val d = Form()
+        fun or(k: String, default: String) = s(k).ifEmpty { default }
         Mission(s("missao_id"), s("missao"), (f.properties["criada"] as? Long) ?: 0L, f.toArea(),
-            Form(s("altura"), s("velocidade"), s("frontal"), s("lateral"), s("margem"), s("azimute"), f.properties["raw"] == true, f.properties["inverter"] == true))
+            Form(s("altura"), s("velocidade"), s("frontal"), s("lateral"), s("margem"), s("azimute"), f.properties["raw"] == true, f.properties["inverter"] == true,
+                or("gimbal", d.gimbal), or("autonomia", d.batteryMin), or("reserva", d.reserve), or("deslocamento", d.ferry), or("parada_foto", d.photoStop), or("baterias", d.batteries)))
     }
 }
 
