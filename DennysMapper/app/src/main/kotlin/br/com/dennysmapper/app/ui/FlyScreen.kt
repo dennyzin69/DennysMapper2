@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import br.com.dennysmapper.app.*
+import br.com.dennysmapper.app.R
 import br.com.dennysmapper.drone.DroneLink
 import br.com.dennysmapper.drone.DroneState
 import br.com.dennysmapper.geo.GeoPoint
@@ -140,10 +141,11 @@ fun FlyScreen(vm: AppViewModel, s: UiState, d: DroneState, startOnCamera: Boolea
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Night)) {
         val height = maxHeight
+        val side = (maxWidth * 0.36f).coerceIn(240.dp, 320.dp)
         if (maxWidth > maxHeight) Row(Modifier.fillMaxSize()) {
             Column(Modifier.width(52.dp).fillMaxHeight().padding(vertical = 6.dp), verticalArrangement = Arrangement.SpaceBetween, horizontalAlignment = Alignment.CenterHorizontally) { home1(); rth(); mission() }
             Box(Modifier.weight(1f).fillMaxHeight()) { main(true) }
-            panel?.let { p -> FlyPanelColumn(p, { panel = null }, Modifier.width((maxWidth * 0.36f).coerceIn(240.dp, 320.dp)).fillMaxHeight(), content) }
+            panel?.let { p -> FlyPanelColumn(p, { panel = null }, Modifier.width(side).fillMaxHeight(), content) }
             Column(Modifier.width(72.dp).fillMaxHeight().padding(vertical = 6.dp), verticalArrangement = Arrangement.SpaceBetween, horizontalAlignment = Alignment.CenterHorizontally) { menu(); kind(); shutter(); tune() }
         } else Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f).fillMaxWidth()) { main(false) }
