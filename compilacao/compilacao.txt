@@ -1,8 +1,8 @@
 Starting a Gradle Daemon (subsequent builds will be faster)
-> Task :core:gis-io:checkKotlinGradlePluginConfigurationErrors SKIPPED
-> Task :core:drone-api:checkKotlinGradlePluginConfigurationErrors SKIPPED
 > Task :core:planner:checkKotlinGradlePluginConfigurationErrors SKIPPED
 > Task :core:geo:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :core:gis-io:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :core:drone-api:checkKotlinGradlePluginConfigurationErrors SKIPPED
 > Task :core:planner:processResources NO-SOURCE
 > Task :core:gis-io:processResources NO-SOURCE
 > Task :core:planner:processTestResources NO-SOURCE
@@ -12,70 +12,52 @@ Starting a Gradle Daemon (subsequent builds will be faster)
 > Task :core:gis-io:processTestResources NO-SOURCE
 > Task :drone:dji:preBuild UP-TO-DATE
 > Task :drone:dji:preDebugBuild UP-TO-DATE
-> Task :app:generateDebugBuildConfig
 > Task :drone:dji:writeDebugAarMetadata
+> Task :app:generateDebugBuildConfig
 > Task :drone:dji:generateDebugResValues FROM-CACHE
-> Task :app:generateDebugResValues FROM-CACHE
 > Task :drone:dji:generateDebugResources FROM-CACHE
 > Task :drone:dji:packageDebugResources FROM-CACHE
-> Task :core:geo:compileKotlin FROM-CACHE
 > Task :drone:dji:extractDeepLinksDebug FROM-CACHE
+> Task :core:geo:compileKotlin FROM-CACHE
 > Task :core:geo:compileJava NO-SOURCE
-> Task :core:drone-api:compileKotlin FROM-CACHE
 > Task :core:geo:processResources NO-SOURCE
 > Task :core:geo:classes UP-TO-DATE
 > Task :drone:dji:processDebugManifest FROM-CACHE
-> Task :core:drone-api:compileJava NO-SOURCE
 > Task :drone:dji:compileDebugLibraryResources FROM-CACHE
-> Task :core:drone-api:processResources NO-SOURCE
-> Task :core:drone-api:classes UP-TO-DATE
-> Task :core:drone-api:jar
 > Task :core:geo:jar
 > Task :drone:dji:parseDebugLocalResources FROM-CACHE
-> Task :app:checkDebugAarMetadata
-> Task :core:drone-api:compileTestKotlin FROM-CACHE
 > Task :core:geo:compileTestKotlin FROM-CACHE
-> Task :core:drone-api:compileTestJava NO-SOURCE
-> Task :core:drone-api:processTestResources NO-SOURCE
 > Task :core:geo:compileTestJava NO-SOURCE
-> Task :core:drone-api:testClasses UP-TO-DATE
 > Task :core:geo:processTestResources NO-SOURCE
 > Task :core:geo:testClasses UP-TO-DATE
+> Task :app:checkDebugAarMetadata
 > Task :core:geo:test FROM-CACHE
-> Task :core:drone-api:test FROM-CACHE
+> Task :core:drone-api:processResources NO-SOURCE
+> Task :core:drone-api:processTestResources NO-SOURCE
 > Task :core:planner:compileKotlin FROM-CACHE
 > Task :core:planner:compileJava NO-SOURCE
 > Task :core:planner:classes UP-TO-DATE
+> Task :core:planner:jar
 > Task :core:gis-io:compileKotlin FROM-CACHE
 > Task :core:gis-io:compileJava NO-SOURCE
 > Task :core:gis-io:classes UP-TO-DATE
-> Task :core:planner:jar
 > Task :core:gis-io:jar
-> Task :core:planner:compileTestKotlin FROM-CACHE
-> Task :core:planner:compileTestJava NO-SOURCE
-> Task :core:planner:testClasses UP-TO-DATE
 > Task :core:gis-io:compileTestKotlin FROM-CACHE
 > Task :core:gis-io:compileTestJava NO-SOURCE
 > Task :core:gis-io:testClasses UP-TO-DATE
-> Task :core:planner:test FROM-CACHE
 > Task :core:gis-io:test FROM-CACHE
+> Task :app:generateDebugResValues FROM-CACHE
 > Task :drone:dji:generateDebugRFile FROM-CACHE
 > Task :drone:dji:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :drone:dji:javaPreCompileDebug FROM-CACHE
 > Task :app:mapDebugSourceSetPaths
 > Task :app:generateDebugResources FROM-CACHE
-> Task :drone:dji:compileDebugKotlin FROM-CACHE
-> Task :drone:dji:javaPreCompileDebug FROM-CACHE
-> Task :drone:dji:compileDebugJavaWithJavac NO-SOURCE
-> Task :drone:dji:bundleLibRuntimeToJarDebug
-> Task :drone:dji:processDebugJavaRes
-> Task :drone:dji:bundleLibCompileToJarDebug
 > Task :drone:dji:mergeDebugShaders
 > Task :drone:dji:compileDebugShaders NO-SOURCE
 > Task :drone:dji:generateDebugAssets UP-TO-DATE
 > Task :drone:dji:mergeDebugAssets
 > Task :drone:dji:mergeDebugJniLibFolders
 > Task :drone:dji:mergeDebugNativeLibs NO-SOURCE
-> Task :drone:dji:bundleLibRuntimeToDirDebug
 > Task :drone:dji:copyDebugJniLibsProjectOnly
 > Task :app:mergeDebugResources FROM-CACHE
 > Task :app:packageDebugResources FROM-CACHE
@@ -98,13 +80,11 @@ The AGP Upgrade Assistant can remove the attribute from the AndroidManifest.xml 
 > Task :app:generateDebugAssets UP-TO-DATE
 > Task :app:mergeDebugAssets
 > Task :app:compressDebugAssets FROM-CACHE
-> Task :app:desugarDebugFileDependencies FROM-CACHE
-> Task :app:mergeDebugJniLibFolders
 > Task :app:processDebugManifestForPackage
+> Task :app:desugarDebugFileDependencies FROM-CACHE
 > Task :app:checkDebugDuplicateClasses
 > Task :app:mergeExtDexDebug FROM-CACHE
-> Task :app:mergeLibDexDebug FROM-CACHE
-> Task :app:mergeDebugNativeLibs
+> Task :app:mergeDebugJniLibFolders
 > Task :app:validateSigningDebug
 > Task :app:writeDebugAppMetadata
 > Task :app:writeDebugSigningConfigVersions
@@ -226,13 +206,33 @@ warn: removing resource br.com.dennysmapper:string/setting_ui_flyfrb_unlock_refr
 warn: removing resource br.com.dennysmapper:string/v2_nfz_unlock_geo_type without required default value.
 warn: removing resource br.com.dennysmapper:string/v2_nfz_unlock_white_list_type without required default value.
 
-> Task :app:stripDebugDebugSymbols
 > Task :app:processDebugResources
+> Task :core:planner:compileTestKotlin
+> Task :core:planner:compileTestJava NO-SOURCE
+> Task :core:planner:testClasses UP-TO-DATE
+> Task :core:drone-api:compileKotlin
+> Task :core:drone-api:compileJava NO-SOURCE
+> Task :core:drone-api:classes UP-TO-DATE
+> Task :core:drone-api:jar
+> Task :core:drone-api:compileTestKotlin
+> Task :core:drone-api:compileTestJava NO-SOURCE
+> Task :core:drone-api:testClasses UP-TO-DATE
+> Task :core:drone-api:test
+> Task :app:mergeDebugNativeLibs
+> Task :drone:dji:compileDebugKotlin
+> Task :drone:dji:compileDebugJavaWithJavac NO-SOURCE
+> Task :drone:dji:bundleLibRuntimeToJarDebug
+> Task :drone:dji:bundleLibCompileToJarDebug
+> Task :drone:dji:processDebugJavaRes
+> Task :app:stripDebugDebugSymbols
+> Task :drone:dji:bundleLibRuntimeToDirDebug
+> Task :app:mergeLibDexDebug
+> Task :core:planner:test
 > Task :app:compileDebugKotlin
 > Task :app:compileDebugJavaWithJavac
 > Task :app:processDebugJavaRes
-> Task :app:bundleDebugClassesToRuntimeJar
 > Task :app:bundleDebugClassesToCompileJar
+> Task :app:bundleDebugClassesToRuntimeJar
 > Task :app:dexBuilderDebug
 > Task :app:mergeDebugGlobalSynthetics FROM-CACHE
 > Task :app:mergeProjectDexDebug
@@ -244,7 +244,7 @@ warn: removing resource br.com.dennysmapper:string/v2_nfz_unlock_white_list_type
 > Task :app:packageDebug
 > Task :app:createDebugApkListingFileRedirect
 > Task :app:assembleDebug
-gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_4-1798718118200.json
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_4-1798720824378.json
 
 [Incubating] Problems report is available at: file:///home/runner/work/DennysMapper2/DennysMapper2/DennysMapper/build/reports/problems/problems-report.html
 
@@ -254,5 +254,5 @@ You can use '--warning-mode all' to show the individual deprecation warnings and
 
 For more on this, please refer to https://docs.gradle.org/8.14.3/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
 
-BUILD SUCCESSFUL in 1m 5s
-78 actionable tasks: 43 executed, 35 from cache
+BUILD SUCCESSFUL in 1m 9s
+78 actionable tasks: 50 executed, 28 from cache
