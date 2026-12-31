@@ -169,6 +169,10 @@ object DjiLink : DroneLink {
         }
         on(FlightControllerKey.KeyIsFlying) { copy(flying = it) }
         on(FlightControllerKey.KeyFlightMode) { m -> copy(appMode = m?.let { it == FlightMode.VIRTUAL_STICK }, goingHome = m == FlightMode.GO_HOME) }
+        on(FlightControllerKey.KeyRemoteControllerFlightMode) { copy(modeSwitch = it?.name) }
+        on(FlightControllerKey.KeyLowBatteryRTHInfo) { i ->
+            copy(remainingS = i?.remainingFlightTime, batteryToHome = i?.batteryPercentNeededToGoHome, batteryToLand = i?.batteryPercentNeededToLand)
+        }
         on(FlightControllerKey.KeyFlightModeString) { copy(flightMode = it) }
         on(FlightControllerKey.KeyFlightTimeInSeconds) { copy(flightTimeS = it?.div(10)) } // vem em décimos de segundo
         on(FlightControllerKey.KeyWindSpeed) { copy(windSpeed = it?.div(10.0)) } // vem em décimos de m/s

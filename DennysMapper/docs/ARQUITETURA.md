@@ -1,4 +1,4 @@
-# Arquitetura (versão 0.7.2)
+# Arquitetura (versão 0.9.0)
 
 ```
 :app ─┬─ :core:planner ─── :core:geo
@@ -39,7 +39,7 @@ O Mini 3 informa o dono do comando como UNKNOWN mesmo depois de entregá-lo (iss
 | Missão em grade, salvar, duplicar, exportar | Pronto | `SurveyPlanner`, `MissionsScreen` |
 | Cobertura das fotos e falhas | Novo na 0.4.0 | `Coverage` |
 | Autonomia e baterias | Novo na 0.4.0 | `Autonomy` |
-| Tela horizontal com painéis que não cobrem o mapa | Refeito na 0.4.0 | `AppShell`, `FlyScreen` |
+| Tela horizontal com painéis que não cobrem o mapa | Refeito na 0.8.0 | `AppShell`, `FlyScreen`, `FlyHud` |
 | Satélite, ruas, terreno, regiões offline, aviso de erro | Corrigido na 0.4.0 | `OfflineMaps`, `MapCanvas` |
 | SDK da DJI: registro, telemetria, vídeo, câmera, gimbal, retorno | Escrito. **Falta testar com o Mini 3** | `:drone:dji` |
 | Navegação assistida | Pronta, falta testar em campo | `RouteGuide` |
@@ -64,6 +64,7 @@ O Mini 3 informa o dono do comando como UNKNOWN mesmo depois de entregá-lo (iss
 ## Mapas
 
 - Satélite: Sentinel-2 cloudless 2016 (camada `s2cloudless_3857`), EOX, CC BY 4.0. Resolução de 10 m.
+- Híbrido: a mesma imagem (ou o HD, se houver chave) com ruas, rios, limites e nomes do OpenFreeMap (OpenStreetMap) em vetor. Uso comercial permitido, sem chave; até 3.000 blocos por download.
 - Terreno: Terrain Light, EOX, com dados OpenStreetMap.
 - Alta resolução: chave do MapTiler ou endereço próprio, em Ajustes. Só com internet, porque o download depende da licença.
 - Ruas: OpenFreeMap, dados OpenStreetMap.

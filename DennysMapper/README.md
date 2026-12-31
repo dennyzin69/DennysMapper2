@@ -1,6 +1,6 @@
 # SkyMap
 
-Planejamento de mapeamento aéreo para Android, offline, com foco agrícola. Versão 0.7.2.
+Planejamento de mapeamento aéreo para Android, offline, com foco agrícola. Versão 0.9.0.
 
 > A integração DJI usa a SDK oficial e exige uma App Key (ver `docs/ARQUITETURA.md`). Conexão, vídeo e voo manual já funcionaram no Mini 3 com RC-N1. O voo automático já voou no Mini 3 (0.5.2).
 

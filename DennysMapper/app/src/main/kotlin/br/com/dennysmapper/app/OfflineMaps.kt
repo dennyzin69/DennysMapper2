@@ -17,6 +17,8 @@ import kotlin.math.pow
 import kotlin.math.tan
 
 enum class BaseMap(val label: String, val maxZoom: Int, val offline: Boolean) {
+    /** Satélite com ruas, rios, limites e nomes por cima. Usa o HD, se houver chave. */
+    HYBRID("Híbrido", 14, true),
     /** Sentinel-2 sem nuvens (EOX, 2016, CC BY 4.0). Resolução de 10 m: mostra talhões, não detalhes. */
     SATELLITE("Satélite", 14, true),
     STREETS("Ruas", 14, true),
@@ -24,7 +26,8 @@ enum class BaseMap(val label: String, val maxZoom: Int, val offline: Boolean) {
     /** Endereço informado pelo usuário, sob a licença que ele contratou; por isso não há download em massa. */
     CUSTOM("Satélite HD", 19, false);
 
-    companion object { fun best(customTiles: String) = if (customTiles.isBlank()) SATELLITE else CUSTOM }
+    /** A imagem de 10 m embutida é a mais nítida que esta camada tem? */
+    fun coarse(customTiles: String) = this == SATELLITE || (this == HYBRID && customTiles.isBlank())
 }
 
 object MapStyles {
@@ -34,24 +37,29 @@ object MapStyles {
     private const val TERRAIN_URL = "https://dennysmapper.invalid/terreno-v2.json"
     const val SATELLITE_TILES = "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg"
     const val TERRAIN_TILES = "https://tiles.maps.eox.at/wmts/1.0.0/terrain-light_3857/default/g/{z}/{y}/{x}.jpg"
-    val satellite = raster(
-        SATELLITE_TILES, BaseMap.SATELLITE.maxZoom,
-        "Sentinel-2 cloudless https://s2maps.eu por EOX IT Services GmbH (contém dados Copernicus Sentinel modificados 2016 e 2017)",
-    )
+    private const val HYBRID_URL = "https://dennysmapper.invalid/hibrido-v1.json"
+    private const val SENTINEL = "Sentinel-2 cloudless https://s2maps.eu por EOX IT Services GmbH (contém dados Copernicus Sentinel modificados 2016 e 2017)"
+    /** Ruas, rios e nomes em vetor: não perdem nitidez ao aproximar. */
+    const val ROADS_URL = "https://tiles.openfreemap.org/planet"
+    const val FONTS_URL = "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf"
+    val satellite = raster(SATELLITE_TILES, BaseMap.SATELLITE.maxZoom, SENTINEL)
     val terrain = raster(TERRAIN_TILES, BaseMap.TERRAIN.maxZoom, "Terrain Light: dados © OpenStreetMap e outros, renderização © EOX")
 
     /** Endereço do estilo e, se ele for montado pelo app, o conteúdo. */
     fun offlineStyle(base: BaseMap): Pair<String, String?> = when (base) {
+        BaseMap.HYBRID -> HYBRID_URL to hybrid("")
         BaseMap.SATELLITE -> SATELLITE_URL to satellite
         BaseMap.TERRAIN -> TERRAIN_URL to terrain
         else -> STREETS_URL to null
     }
 
-    fun custom(url: String) = raster(url, BaseMap.CUSTOM.maxZoom, when {
+    fun custom(url: String) = raster(url, BaseMap.CUSTOM.maxZoom, credit(url))
+
+    private fun credit(url: String) = when {
         "arcgis.com" in url -> "Powered by Esri. Fontes: Esri, Vantor, Earthstar Geographics e comunidade GIS"
         "maptiler.com" in url -> "© MapTiler © colaboradores do OpenStreetMap"
         else -> "Fonte do usuário"
-    })
+    }
 
     /** Aceita só a chave da Esri ou do MapTiler e monta o endereço do satélite do provedor. */
     fun fromKey(typed: String): String = when {
@@ -61,10 +69,53 @@ object MapStyles {
         else -> typed
     }
 
+    /** O satélite embutido fica por baixo do HD: aparece onde o HD não tem imagem e nas regiões baixadas. */
+    fun hybrid(hd: String): String {
+        val sources = listOfNotNull(
+            "\"base\":" + source(SATELLITE_TILES, BaseMap.SATELLITE.maxZoom, SENTINEL),
+            if (hd.isBlank()) null else "\"hd\":" + source(hd, BaseMap.CUSTOM.maxZoom, credit(hd)),
+            """"ruas":{"type":"vector","url":"$ROADS_URL","attribution":"OpenFreeMap © OpenMapTiles, dados © OpenStreetMap"}""",
+        )
+        val images = """{"id":"base","type":"raster","source":"base"}""" + if (hd.isBlank()) "" else """,{"id":"hd","type":"raster","source":"hd"}"""
+        return """{"version":8,"glyphs":"$FONTS_URL","sources":{${sources.joinToString(",")}},
+"layers":[{"id":"fundo","type":"background","paint":{"background-color":"#0B1013"}},$images,$OVERLAY]}"""
+    }
+
+    private fun road(id: String, classes: String, minZoom: Int, color: String, widths: String, extra: String = "") =
+        """{"id":"$id","type":"line","source":"ruas","source-layer":"transportation","minzoom":$minZoom,"filter":["match",["get","class"],[$classes],true,false],"layout":{"line-cap":"round","line-join":"round"},"paint":{"line-color":"$color","line-width":["interpolate",["exponential",1.5],["zoom"],$widths]$extra}}"""
+
+    private fun text(id: String, layer: String, minZoom: Int, filter: String, field: String, size: String, more: String = "", color: String = "#FFFFFF") =
+        """{"id":"$id","type":"symbol","source":"ruas","source-layer":"$layer","minzoom":$minZoom,"filter":$filter,"layout":{"text-field":$field,"text-font":["Noto Sans Regular"],"text-size":$size$more},"paint":{"text-color":"$color","text-halo-color":"#0B1013","text-halo-width":1.6}}"""
+
+    private const val NAME = """["coalesce",["get","name:pt"],["get","name"]]"""
+    private const val ANY = """["has","name"]"""
+    private const val ALONG = ""","symbol-placement":"line""""
+    private val OVERLAY = listOf(
+        """{"id":"rios","type":"line","source":"ruas","source-layer":"waterway","minzoom":9,"paint":{"line-color":"#7CC4FF","line-width":["interpolate",["linear"],["zoom"],9,0.6,14,1.6,18,3],"line-opacity":0.8}}""",
+        """{"id":"limites","type":"line","source":"ruas","source-layer":"boundary","filter":["<=",["get","admin_level"],6],"paint":{"line-color":"#FFFFFF","line-width":1,"line-opacity":0.55,"line-dasharray":[4,3]}}""",
+        road("caminhos", "\"track\",\"path\"", 13, "#FFE9B8", "13,0.8,18,3", ""","line-opacity":0.85,"line-dasharray":[3,2]"""),
+        road("ruas-borda", "\"minor\",\"service\",\"tertiary\",\"secondary\"", 12, "#0B1013", "12,1.6,18,9", ""","line-opacity":0.5"""),
+        road("ruas-menores", "\"minor\",\"service\"", 12, "#FFFFFF", "12,0.7,18,5", ""","line-opacity":0.85"""),
+        road("ruas-medias", "\"tertiary\",\"secondary\"", 9, "#FFF3C4", "9,0.7,18,7"),
+        road("rodovias-borda", "\"primary\",\"trunk\",\"motorway\"", 6, "#0B1013", "6,1.6,18,13", ""","line-opacity":0.5"""),
+        road("rodovias", "\"primary\",\"trunk\",\"motorway\"", 5, "#FFC95C", "5,0.6,18,10"),
+        text("nome-rio", "waterway", 13, ANY, NAME, "12", ALONG, "#BFE3FF"),
+        text("nome-rua", "transportation_name", 13, ANY, NAME, """["interpolate",["linear"],["zoom"],13,11,18,15]""", ALONG),
+        text("numero-rodovia", "transportation_name", 8, """["has","ref"]""", """["get","ref"]""", "12", ""","symbol-placement":"line","symbol-spacing":400,"text-rotation-alignment":"viewport"""", "#FFE08A"),
+        text("nome-agua", "water_name", 10, ANY, NAME, "12", "", "#BFE3FF"),
+        text("nome-lugar", "place", 9, """["match",["get","class"],["village","hamlet","suburb","neighbourhood","quarter","isolated_dwelling","farm","locality"],true,false]""", NAME, "13"),
+        text("nome-cidade", "place", 4, """["match",["get","class"],["city","town"],true,false]""", NAME, """["interpolate",["linear"],["zoom"],4,12,12,18]"""),
+        text("nome-estado", "place", 3, """["match",["get","class"],["state"],true,false]""", NAME, "13", ""","text-transform":"uppercase""""),
+    ).joinToString(",")
+
+    private fun source(url: String, maxZoom: Int, credit: String): String {
+        val safe = url.replace("\\", "").replace("\"", "")
+        return """{"type":"raster","tiles":["$safe"],"tileSize":128,"maxzoom":$maxZoom,"attribution":"$credit"}"""
+    }
+
     // Blocos de 256 pontos desenhados em 128: em telas densas a imagem fica nítida em vez de ampliada.
     private fun raster(url: String, maxZoom: Int, credit: String): String {
-        val safe = url.replace("\\", "").replace("\"", "")
-        return """{"version":8,"sources":{"base":{"type":"raster","tiles":["$safe"],"tileSize":128,"maxzoom":$maxZoom,"attribution":"$credit"}},
+        return """{"version":8,"sources":{"base":${source(url, maxZoom, credit)}},
 "layers":[{"id":"fundo","type":"background","paint":{"background-color":"#0B1013"}},{"id":"base","type":"raster","source":"base"}]}"""
     }
 }
@@ -77,7 +128,8 @@ class OfflineMaps(private val context: Context) {
 
     companion object {
         const val MIN_ZOOM = 8
-        const val MAX_TILES = 4000L
+        /** Limite por download pedido pelo OpenFreeMap. */
+        const val MAX_TILES = 3000L
 
         fun tileCount(south: Double, west: Double, north: Double, east: Double, maxZoom: Int): Long = (MIN_ZOOM..maxZoom).sumOf { z ->
             val n = 2.0.pow(z)
@@ -147,6 +199,7 @@ object MapProbe {
         if (context.getSystemService(ConnectivityManager::class.java).activeNetwork == null)
             return "Sem internet. Só aparecem as regiões que você baixou em Mapas."
         val template = when (base) {
+            BaseMap.HYBRID -> customTiles.ifBlank { MapStyles.SATELLITE_TILES }
             BaseMap.SATELLITE -> MapStyles.SATELLITE_TILES
             BaseMap.TERRAIN -> MapStyles.TERRAIN_TILES
             BaseMap.STREETS -> MapStyles.STREETS_URL

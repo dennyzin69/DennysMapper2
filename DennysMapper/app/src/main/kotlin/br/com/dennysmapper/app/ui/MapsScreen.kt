@@ -29,7 +29,7 @@ private enum class Sheet { NONE, AREA, OFFLINE, EXPORT }
 @Composable
 fun MapsScreen(vm: AppViewModel, s: UiState, toMissions: () -> Unit) {
     val handle = remember { MapHandle() }
-    var base by rememberSaveable { mutableStateOf(BaseMap.best(s.customTiles)) }
+    var base by rememberSaveable { mutableStateOf(BaseMap.HYBRID) }
     var sheet by rememberSaveable { mutableStateOf(Sheet.NONE) }
     var picked by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var fresh by rememberSaveable { mutableStateOf(false) }
@@ -225,7 +225,7 @@ private fun OfflineSheet(vm: AppViewModel, base: BaseMap, handle: MapHandle, clo
     LaunchedEffect(Unit) { refresh() }
     Title("Mapas offline")
     val bounds = remember { handle.bounds() }
-    if (!base.offline) Text("O download não é oferecido para a sua fonte de mapa, porque depende da licença contratada. Troque para Satélite ou Ruas.", color = Soft)
+    if (!base.offline) Text("O download não é oferecido para a sua fonte de mapa, porque depende da licença contratada. Troque para Híbrido, Satélite ou Ruas.", color = Soft)
     else if (bounds != null) {
         val tiles = OfflineMaps.tileCount(bounds.latitudeSouth, bounds.longitudeWest, bounds.latitudeNorth, bounds.longitudeEast, base.maxZoom)
         val ok = tiles <= OfflineMaps.MAX_TILES

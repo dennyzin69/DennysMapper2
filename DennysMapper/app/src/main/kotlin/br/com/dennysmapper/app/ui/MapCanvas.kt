@@ -9,7 +9,7 @@ import android.graphics.PointF
 import android.graphics.RectF
 import android.view.Gravity
 import android.view.MotionEvent
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -135,6 +135,7 @@ fun MapCanvas(
     val latestDraw by rememberUpdatedState(draw)
     val latestTap by rememberUpdatedState(onTap)
     var style by remember { mutableStateOf<Style?>(null) }
+    var close by remember { mutableStateOf(false) }
     val view = remember {
         MapLibre.getInstance(context)
         // TextureView: permite cantos arredondados e a janela flutuante sobre o vídeo.
@@ -170,7 +171,8 @@ fun MapCanvas(
             // Embaixo ficam a janela pequena, a bússola e o botão do painel.
             m.uiSettings.attributionGravity = Gravity.TOP or Gravity.START
             m.uiSettings.compassGravity = Gravity.TOP or Gravity.START
-            m.uiSettings.setCompassMargins((8 * density).toInt(), (44 * density).toInt(), 0, 0)
+            m.uiSettings.setAttributionMargins((6 * density).toInt(), (48 * density).toInt(), 0, 0)
+            m.uiSettings.setCompassMargins((8 * density).toInt(), (84 * density).toInt(), 0, 0)
             m.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(-14.2, -51.9), 3.4))
             m.addOnCameraMoveStartedListener { why -> if (why == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) handle.following = false }
             m.addOnMapClickListener { p ->
@@ -178,6 +180,7 @@ fun MapCanvas(
                 latestDraw?.tap?.invoke(g) ?: latestTap(g)
                 true
             }
+            m.addOnCameraIdleListener { close = m.cameraPosition.zoom > 15.2 }
             handle.map = m
         }
         var grabbed = false
@@ -230,6 +233,7 @@ fun MapCanvas(
         val m = handle.map ?: return@LaunchedEffect
         style = null
         val builder = when (base) {
+            BaseMap.HYBRID -> Style.Builder().fromJson(MapStyles.hybrid(customTiles))
             BaseMap.STREETS -> Style.Builder().fromUri(MapStyles.STREETS_URL)
             BaseMap.CUSTOM -> Style.Builder().fromJson(MapStyles.custom(customTiles))
             BaseMap.SATELLITE -> Style.Builder().fromJson(MapStyles.satellite)
@@ -304,9 +308,12 @@ fun MapCanvas(
             delay(if (problem == null) 120_000L else 15_000L)
         }
     }
-    Box(modifier) {
+    BoxWithConstraints(modifier) {
+        val roomy = maxWidth > 240.dp
         AndroidView(factory = { view }, modifier = Modifier.fillMaxSize())
-        problem?.let { Glass(Modifier.align(Alignment.TopCenter).padding(10.dp).widthIn(max = 420.dp), padding = 10.dp, fill = Color(0xF0151C20)) { Text(it, color = Amber, style = MaterialTheme.typography.bodySmall) } }
+        // Explica a imagem embaçada em vez de parecer defeito. Em voo, a tela fica livre.
+        val hint = "Esta imagem não tem mais detalhe que isto. Para ver nítido de perto: botão de camadas, Satélite HD.".takeIf { close && drone?.flying != true && base.coarse(customTiles) }
+        if (roomy) (problem ?: hint)?.let { Glass(Modifier.align(Alignment.TopCenter).padding(top = 76.dp, start = 60.dp, end = 60.dp).widthIn(max = 420.dp), padding = 10.dp, fill = Color(0xF0151C20)) { Text(it, color = Amber, style = MaterialTheme.typography.bodySmall) } }
     }
 }
 

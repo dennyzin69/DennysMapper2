@@ -57,6 +57,14 @@ class ToolsTest {
         assertEquals(listOf("Motores desligados"), v.update(DroneState(aircraftConnected = true, motorsOn = false), AutoStatus(), 300).phrases.map { it.text })
     }
 
+    @Test fun situacaoDoVoo() {
+        val d = DroneState(aircraftConnected = true, controllerConnected = true)
+        assertEquals("Conecte o controle", flightStatus(DroneState(), AutoStatus())); assertEquals("Em voo", flightStatus(d.copy(flying = true), AutoStatus()))
+        assertEquals("Voltando para casa", flightStatus(d.copy(flying = true, goingHome = true), AutoStatus()))
+        assertEquals("Voando a rota · 3/20", flightStatus(d.copy(flying = true), AutoStatus(AutoPhase.FLYING, "Voando a rota", photos = 3, total = 20)))
+        assertEquals("N", modeLetter(d.copy(modeSwitch = "P"))); assertEquals("S", modeLetter(d.copy(modeSwitch = "S"))); assertEquals(null, modeLetter(d))
+    }
+
     @Test fun nomesDaCamera() {
         assertEquals("4:3", cameraLabel(RATIO_4_3)); assertEquals("16:9", cameraLabel("RATIO_16COLON9")); assertEquals("1/800", cameraLabel("SHUTTER_SPEED1_800"))
         assertEquals("-0,7", cameraLabel("NEG_0P7EV")); assertEquals("+1,0", cameraLabel("POS_1P0EV")); assertEquals("0", cameraLabel("NEG_0EV")); assertEquals("400", cameraLabel("ISO_400")); assertEquals("Automático", cameraLabel("ISO_AUTO"))

@@ -55,6 +55,12 @@ data class DroneState(
     val homeSet: Boolean? = null,
     val flying: Boolean? = null,
     val flightMode: String? = null,
+    /** Letra da chave de modo do controle, como a SDK informa. */
+    val modeSwitch: String? = null,
+    /** Estimativas do próprio drone: tempo que resta e bateria para voltar e para pousar. */
+    val remainingS: Int? = null,
+    val batteryToHome: Int? = null,
+    val batteryToLand: Int? = null,
     val flightTimeS: Int? = null,
     val gimbalPitch: Double? = null,
     val recording: Boolean = false,

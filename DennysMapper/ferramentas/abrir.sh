@@ -9,7 +9,7 @@ tap() { # toca no elemento com o texto exato
   adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
   pos=$(adb shell cat /sdcard/ui.xml | python3 -c '
 import re,sys
-m=re.search(r"text=\"%s\"[^>]*?bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\""%re.escape(sys.argv[1]),sys.stdin.read())
+m=re.search(r"(?:text|content-desc)=\"%s\"[^>]*?bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\""%re.escape(sys.argv[1]),sys.stdin.read())
 if m: a,b,c,d=map(int,m.groups()); print((a+c)//2,(b+d)//2)' "$1")
   if [ -n "$pos" ]; then adb shell input tap $pos; return 0; else return 1; fi
 }
@@ -28,7 +28,7 @@ passeio() {
     if tap "Criar voo"; then sleep 9; note "$r: Criar voo" "${p}3-criar"; tap "Cancelar"; sleep 1; back; else echo "- ❌ $r: Criar voo não abriu" >> "$report"; fi
     back
   else echo "- ❌ $r: Planos de voo não abriu" >> "$report"; fi
-  if tap "Câmera"; then sleep 8; note "$r: Câmera" "${p}4-camera"; tap "Mapa"; sleep 6; note "$r: Voo no mapa" "${p}5-voo"; back; else echo "- ❌ $r: Câmera não abriu" >> "$report"; fi
+  if tap "Câmera"; then sleep 8; note "$r: Câmera" "${p}4-camera"; tap "Trocar para a bússola"; sleep 2; tap "Missão"; sleep 3; note "$r: Bússola e missão" "${p}8-bussola"; tap "Menu"; sleep 2; tap "Mapa"; sleep 6; note "$r: Voo no mapa" "${p}5-voo"; back; else echo "- ❌ $r: Câmera não abriu" >> "$report"; fi
   if tap "Coletar pontos"; then sleep 4; note "$r: Coletar pontos" "${p}7-pontos"; back; else echo "- ❌ $r: Coletar pontos não abriu" >> "$report"; fi
   if tap "Ajustes"; then sleep 4; note "$r: Ajustes" "${p}6-ajustes"; back; else echo "- ❌ $r: Ajustes não abriu" >> "$report"; fi
 }

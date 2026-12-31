@@ -2,17 +2,12 @@ package br.com.dennysmapper.app.ui
 
 import android.graphics.Paint
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.*
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -29,7 +24,6 @@ import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.min
-import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /** Rumo de [from] até [to], em graus a partir do norte. */
@@ -45,8 +39,7 @@ private fun bearing(from: GeoPoint, to: GeoPoint): Float? = runCatching {
 @Composable
 fun FlightDial(d: DroneState, here: GeoPoint?, home: GeoPoint?, phone: GeoPoint?, modifier: Modifier = Modifier) {
     val heading = d.headingDeg?.toFloat()
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Canvas(Modifier.size(128.dp)) {
+    Canvas(modifier) {
             val c = Offset(size.width / 2, size.height / 2)
             val outer = size.minDimension / 2
             val inner = outer * 0.62f
@@ -98,9 +91,4 @@ fun FlightDial(d: DroneState, here: GeoPoint?, home: GeoPoint?, phone: GeoPoint?
                 text("H", p, android.graphics.Color.WHITE, outer * 0.19f, true)
             }
         }
-        val side = d.headingDeg?.let { "${it.roundToInt()}° " + listOf("N", "NE", "L", "SE", "S", "SO", "O", "NO")[((it + 22.5) / 45).toInt() % 8] } ?: "—"
-        val style = MaterialTheme.typography.titleMedium.copy(shadow = Shadow(Color.Black, Offset(0f, 0f), 10f))
-        Text(side, color = Ink, style = style)
-        Text("${num(d.heightM, "m")}  ·  ${num(d.horizontalSpeed, "m/s")}", color = Ink, style = style, maxLines = 1)
-    }
 }

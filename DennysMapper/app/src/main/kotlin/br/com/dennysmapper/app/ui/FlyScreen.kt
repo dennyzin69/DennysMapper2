@@ -6,11 +6,7 @@ import android.media.ToneGenerator
 import android.view.Surface
 import android.view.TextureView
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
@@ -26,26 +22,23 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.zIndex
 import br.com.dennysmapper.app.*
-import br.com.dennysmapper.drone.CameraSetting
 import br.com.dennysmapper.drone.DroneLink
-import br.com.dennysmapper.drone.RATIO_4_3
-import br.com.dennysmapper.drone.cameraLabel
 import br.com.dennysmapper.drone.DroneState
 import br.com.dennysmapper.geo.GeoPoint
-import br.com.dennysmapper.geo.Measure
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-private enum class FlyView(val label: String) { MAP("Mapa"), CAMERA("Câmera"), SPLIT("Dividido") }
+enum class FlyView(val label: String) { MAP("Mapa"), CAMERA("Câmera"), SPLIT("Dividido") }
 
 @Composable
 fun FlyScreen(vm: AppViewModel, s: UiState, d: DroneState, startOnCamera: Boolean, back: () -> Unit, toMissions: () -> Unit) {
     var mode by rememberSaveable { mutableStateOf(if (startOnCamera) FlyView.CAMERA else FlyView.MAP) }
-    var base by rememberSaveable { mutableStateOf(BaseMap.best(s.customTiles)) }
-    var tools by rememberSaveable { mutableStateOf(false) }
+    var base by rememberSaveable { mutableStateOf(BaseMap.HYBRID) }
+    var mini by rememberSaveable { mutableStateOf(Mini.VIEW) }
+    // Vindo de um plano de voo, o painel da missão já abre.
+    var panel by rememberSaveable { mutableStateOf(if (startOnCamera) null else FlyPanel.MISSION) }
     var askReturn by remember { mutableStateOf(false) }
     val handle = remember { MapHandle() }
     val route = remember(s.plan) { s.plan?.route().orEmpty() }
@@ -53,7 +46,7 @@ fun FlyScreen(vm: AppViewModel, s: UiState, d: DroneState, startOnCamera: Boolea
 
     val home = if (d.homeLat != null && d.homeLon != null) GeoPoint(d.homeLat!!, d.homeLon!!) else null
     val auto = s.auto.phase.active
-    LaunchedEffect(s.customTiles) { if (s.customTiles.isNotBlank()) base = BaseMap.CUSTOM else if (base == BaseMap.CUSTOM) base = BaseMap.SATELLITE }
+    LaunchedEffect(s.customTiles) { if (s.customTiles.isBlank() && base == BaseMap.CUSTOM) base = BaseMap.HYBRID }
     // Pedidos vindos dos botões do controle.
     var swapped by rememberSaveable { mutableStateOf(s.swapView) }
     LaunchedEffect(s.swapView) { if (s.swapView != swapped) { swapped = s.swapView; mode = if (mode == FlyView.CAMERA) FlyView.MAP else FlyView.CAMERA } }
@@ -86,49 +79,76 @@ fun FlyScreen(vm: AppViewModel, s: UiState, d: DroneState, startOnCamera: Boolea
         wasAuto = auto
     }
 
-    Column(Modifier.fillMaxSize().background(Night)) {
-        TelemetryBar(d, here, home, back)
-        PanelLayout(main = {
-            Box(Modifier.fillMaxSize()) {
-            FlightViews(mode, { mode = it }, map = { m ->
-                MapCanvas(handle, base, s.customTiles, s.areas, s.selectedId, s.plan, m, track = s.track, drone = d, next = s.guidance?.let { route.getOrNull(it.nextIndex) }, phone = s.phone, done = s.done, spots = s.spots)
-            }, camera = { m ->
-                Box(m.background(Color.Black), contentAlignment = Alignment.Center) {
-                    CameraView(vm.drone, Modifier.fillMaxSize())
-                    if (!d.videoAvailable) Text("Sem vídeo", color = Soft, style = MaterialTheme.typography.bodySmall)
-                    // Com a câmera reta para baixo, o centro da imagem é o lugar exato sob o drone.
-                    else if ((d.gimbalPitch ?: 0.0) < -85) Text("+", color = Mint, style = MaterialTheme.typography.headlineLarge)
-                }
-            })
-            FlightDial(d, here, home, s.phone?.point, Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp))
-            // Só centraliza: quem está grande continua grande.
-            val track = if (handle.following) "Parar de seguir" else "Seguir drone"
-            MapButtons(vm, s, base, { base = it }, listOf(track to here, "Controle" to s.phone?.point, "Base H" to home), Modifier.align(Alignment.TopEnd).padding(8.dp), handle.following) { label, p ->
-                val start = label == track && !handle.following
-                if (label != track) handle.fit(listOf(p))
-                handle.following = start
+    // Com a missão no ar, a tela fica livre; o andamento aparece no topo.
+    LaunchedEffect(auto) { if (auto) panel = null }
+
+    val video = d.videoMode == true || d.recording
+    val main: @Composable BoxScope.(Boolean) -> Unit = { wide ->
+        FlightViews(mode, { mode = it }, mini, { mini = it }, dial = { m -> FlightDial(d, here, home, s.phone?.point, m) }, map = { m ->
+            MapCanvas(handle, base, s.customTiles, s.areas, s.selectedId, s.plan, m, track = s.track, drone = d, next = s.guidance?.let { route.getOrNull(it.nextIndex) }, phone = s.phone, done = s.done, spots = s.spots)
+        }, camera = { m ->
+            Box(m.background(Color.Black), contentAlignment = Alignment.Center) {
+                CameraView(vm.drone, Modifier.fillMaxSize())
+                if (!d.videoAvailable) Text("Sem vídeo", color = Soft, style = MaterialTheme.typography.bodySmall)
+                // Com a câmera reta para baixo, o centro da imagem é o lugar exato sob o drone.
+                else if ((d.gimbalPitch ?: 0.0) < -85) Text("+", color = Mint, style = MaterialTheme.typography.headlineLarge)
             }
-            if (auto) StopButton(Modifier.align(Alignment.TopCenter).padding(top = 10.dp)) { vm.pauseAuto() }
+        }, readout = { FlightReadout(d, here, home) })
+        // Com o painel aberto sobra menos largura: o topo vai para duas linhas.
+        val roomy = wide && panel == null
+        FlyTopBar(d, s, roomy, Modifier.align(Alignment.TopCenter))
+        if (roomy || !wide) CameraReadout(d, wide, Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = if (wide) 8.dp else 104.dp))
+        // Só centraliza: quem está grande continua grande.
+        val track = if (handle.following) "Parar de seguir" else "Seguir drone"
+        MapButtons(vm, s, base, { base = it }, listOf(track to here, "Controle" to s.phone?.point, "Base H" to home), Modifier.align(Alignment.CenterEnd).padding(end = 8.dp), handle.following, extra = {
+            val down = (d.gimbalPitch ?: 0.0) < -45
+            RoundButton(R.drawable.dennys_tilt, if (down) "Câmera no horizonte" else "Câmera para baixo", down) {
+                if (auto) vm.say("Não disponível durante a missão") else vm.command(if (down) "Câmera no horizonte" else "Câmera para baixo") { setGimbalPitch(if (down) 0.0 else -90.0, it) }
             }
-        }) {
-            AutoPanel(vm, s, d, toMissions)
-            if (d.flying == true && s.blockers.isNotEmpty()) Glass(Modifier.fillMaxWidth()) {
-                Text("Atenção: assuma o controle", color = Danger, style = MaterialTheme.typography.titleMedium)
-                s.blockers.forEach { Text(it.message, color = Ink) }
+        }) { label, p ->
+            val start = label == track && !handle.following
+            if (label != track) handle.fit(listOf(p))
+            handle.following = start
+        }
+        Column(Modifier.align(Alignment.TopCenter).padding(top = if (roomy) 44.dp else 72.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (auto) StopButton { vm.pauseAuto() }
+            if (d.flying == true && s.blockers.isNotEmpty()) Text(s.blockers.first().message, color = Night, modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(Danger).padding(horizontal = 12.dp, vertical = 5.dp))
+        }
+    }
+    val content: @Composable ColumnScope.(FlyPanel) -> Unit = { p ->
+        when (p) {
+            FlyPanel.MISSION -> {
+                AutoPanel(vm, s, d, toMissions)
+                if (s.guiding) GuidePanel(vm, s)
+                else if (s.plan != null && !auto) GlassButton("Pilotar a rota manualmente", Modifier.fillMaxWidth()) { vm.startGuide() }
             }
-            ButtonGrid(FlyView.entries, 3) { v, m -> GlassButton(v.label, m, active = v == mode) { mode = v } }
-            val video = d.videoMode == true || d.recording
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GlassButton("Foto", Modifier.weight(1f), enabled = d.cameraConnected && !d.recording && !auto, active = !video) { vm.setVideoMode(false) }
-                GlassButton("Vídeo", Modifier.weight(1f), enabled = d.cameraConnected && !auto, active = video) { vm.setVideoMode(true) }
+            FlyPanel.CAMERA -> if (auto) Text("Durante a missão o app controla a câmera.", color = Soft) else CameraTools(vm, s, d)
+            FlyPanel.MENU -> {
+                ButtonGrid(FlyView.entries, 3) { v, m -> GlassButton(v.label, m, active = v == mode) { mode = v; panel = null } }
+                GlassButton("Planos de voo", Modifier.fillMaxWidth()) { toMissions() }
+                TelemetryGrid(d, here, home)
             }
-            if (video) GlassButton(if (d.recording) "Parar gravação" else "Gravar", Modifier.fillMaxWidth(), enabled = d.cameraConnected && !auto, color = Danger) { vm.toggleRecording() }
-            else GlassButton("Tirar foto", Modifier.fillMaxWidth(), enabled = d.cameraConnected && !auto) { vm.command("Foto enviada") { takePhoto(it) } }
-            GlassButton("Voltar para casa", Modifier.fillMaxWidth(), enabled = d.flying == true, color = Amber) { askReturn = true }
-            if (s.guiding) GuidePanel(vm, s)
-            else if (s.plan != null && !auto) GlassButton("Pilotar a rota manualmente", Modifier.fillMaxWidth()) { vm.startGuide() }
-            GlassButton(if (tools) "Recolher câmera e gimbal" else "Câmera e gimbal", Modifier.fillMaxWidth()) { tools = !tools }
-            if (tools && !auto) CameraTools(vm, s, d)
+        }
+    }
+    val home1 = @Composable { RailButton(R.drawable.dennys_back, "Voltar") { back() } }
+    val rth = @Composable { RailButton(R.drawable.dennys_return, "Voltar para casa", enabled = d.flying == true, color = Amber) { askReturn = true } }
+    val mission = @Composable { RailButton(R.drawable.dennys_missions, "Missão", active = panel == FlyPanel.MISSION) { panel = if (panel == FlyPanel.MISSION) null else FlyPanel.MISSION } }
+    val menu = @Composable { RailButton(R.drawable.dennys_menu, "Menu", active = panel == FlyPanel.MENU) { panel = if (panel == FlyPanel.MENU) null else FlyPanel.MENU } }
+    val kind = @Composable { RailButton(if (video) R.drawable.dennys_video else R.drawable.dennys_photo, if (video) "Mudar para foto" else "Mudar para vídeo", enabled = d.cameraConnected && !d.recording && !auto) { vm.setVideoMode(!video) } }
+    val shutter = @Composable { ShutterButton(video, d.recording, d.cameraConnected && !auto) { if (video) vm.toggleRecording() else vm.command("Foto enviada") { takePhoto(it) } } }
+    val tune = @Composable { RailButton(R.drawable.dennys_tune, "Ajustes da câmera", active = panel == FlyPanel.CAMERA) { panel = if (panel == FlyPanel.CAMERA) null else FlyPanel.CAMERA } }
+
+    BoxWithConstraints(Modifier.fillMaxSize().background(Night)) {
+        val height = maxHeight
+        if (maxWidth > maxHeight) Row(Modifier.fillMaxSize()) {
+            Column(Modifier.width(52.dp).fillMaxHeight().padding(vertical = 6.dp), verticalArrangement = Arrangement.SpaceBetween, horizontalAlignment = Alignment.CenterHorizontally) { home1(); rth(); mission() }
+            Box(Modifier.weight(1f).fillMaxHeight()) { main(true) }
+            panel?.let { p -> FlyPanelColumn(p, { panel = null }, Modifier.width((maxWidth * 0.36f).coerceIn(240.dp, 320.dp)).fillMaxHeight(), content) }
+            Column(Modifier.width(72.dp).fillMaxHeight().padding(vertical = 6.dp), verticalArrangement = Arrangement.SpaceBetween, horizontalAlignment = Alignment.CenterHorizontally) { menu(); kind(); shutter(); tune() }
+        } else Column(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f).fillMaxWidth()) { main(false) }
+            panel?.let { p -> FlyPanelColumn(p, { panel = null }, Modifier.fillMaxWidth().height(height * 0.45f), content) }
+            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) { home1(); rth(); mission(); shutter(); kind(); tune(); menu() }
         }
     }
 
@@ -144,65 +164,6 @@ fun FlyScreen(vm: AppViewModel, s: UiState, d: DroneState, startOnCamera: Boolea
             }
         },
     )
-}
-
-/** Uma linha só, para sobrar altura na horizontal. Desliza para o lado quando não couber. */
-@Composable
-private fun TelemetryBar(d: DroneState, here: GeoPoint?, home: GeoPoint?, back: () -> Unit) = Row(
-    Modifier.fillMaxWidth().background(Color(0xFF11181C)).horizontalScroll(rememberScrollState()).padding(end = 12.dp),
-    horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically,
-) {
-    BackArrow(back)
-    if (d.simulator) Text("SIMULADOR", color = Amber, style = MaterialTheme.typography.titleMedium)
-    Metric("Conexão", if (d.aircraftConnected) d.aircraftModel ?: "Drone" else if (d.controllerConnected) "Só controle" else "Desconectado", color = if (d.aircraftConnected) Mint else Amber)
-    Metric("Drone", d.batteryPercent?.let { "$it%" } ?: "—", color = if ((d.batteryPercent ?: 100) < 30) Danger else Ink)
-    Metric("Controle", d.controllerBattery?.let { "$it%" } ?: "—", color = if ((d.controllerBattery ?: 100) < 20) Danger else Ink)
-    Metric("Vertical", num(d.verticalSpeed, "m/s"))
-    Metric("Até a decolagem", if (home != null && here != null) "${num(Measure.distanceM(home, here), 0)} m" else "—")
-    Metric("Satélites", d.satellites?.toString() ?: "—")
-    Metric("Sinal", d.signalPercent?.let { "$it%" } ?: "—")
-    Metric("Voo", d.flightTimeS?.let { "%d:%02d".format(it / 60, it % 60) } ?: "—")
-    Metric("Fotos", if (d.cameraConnected) "${d.photoCount}" else "—")
-    d.photosLeft?.let { Metric("Cabem", "$it fotos") }
-    Metric("Foto", d.camera[CameraSetting.RATIO]?.let(::cameraLabel) ?: "—", color = if (d.camera[CameraSetting.RATIO].let { it == null || it == RATIO_4_3 }) Ink else Amber)
-    Metric("Obturador", d.camera[CameraSetting.SHUTTER]?.let(::cameraLabel) ?: "—")
-    Metric("ISO", d.camera[CameraSetting.ISO]?.let(::cameraLabel) ?: "—")
-    Metric("Temp. bateria", num(d.batteryTemperature, "°C", 0))
-    Metric("Gimbal", num(d.gimbalPitch, "°", 0))
-    Metric("Modo", d.flightMode ?: "—")
-    Metric("Posição", here?.let { "%.5f, %.5f".format(java.util.Locale.US, it.lat, it.lon) } ?: "—")
-}
-
-/**
- * Um dos dois em tela cheia e o outro pequeno, fixo no canto inferior esquerdo; ou lado a lado.
- * Tocar no pequeno troca os dois. Cada um fica sempre no mesmo lugar da composição; só mudam o
- * tamanho e a ordem, para o vídeo e o mapa não reiniciarem na troca.
- */
-@Composable
-private fun FlightViews(mode: FlyView, onMode: (FlyView) -> Unit, map: @Composable (Modifier) -> Unit, camera: @Composable (Modifier) -> Unit) = BoxWithConstraints(Modifier.fillMaxSize()) {
-    val fullW = maxWidth
-    val fullH = maxHeight
-    val wide = fullW > fullH
-    val smallW = (fullW * 0.28f).coerceIn(100.dp, 210.dp)
-
-    @Composable
-    fun Pane(isMap: Boolean, content: @Composable (Modifier) -> Unit) {
-        val small = (mode == FlyView.MAP && !isMap) || (mode == FlyView.CAMERA && isMap)
-        val place = when {
-            small -> Modifier.zIndex(1f).align(Alignment.BottomStart).padding(8.dp).width(smallW).height(smallW * 0.75f)
-            mode == FlyView.SPLIT && wide -> Modifier.offset(x = if (isMap) fullW / 2 else 0.dp).width(fullW / 2).fillMaxHeight()
-            mode == FlyView.SPLIT -> Modifier.offset(y = if (isMap) fullH / 2 else 0.dp).fillMaxWidth().height(fullH / 2)
-            else -> Modifier.fillMaxSize()
-        }
-        val shape = RoundedCornerShape(if (small) 14.dp else 0.dp)
-        Box(place.clip(shape).then(if (small) Modifier.border(1.dp, Color(0x88FFFFFF), shape) else Modifier)) {
-            content(Modifier.fillMaxSize())
-            if (small) Box(Modifier.fillMaxSize().clickable { onMode(if (isMap) FlyView.MAP else FlyView.CAMERA) })
-        }
-    }
-
-    Pane(true, map)
-    Pane(false, camera)
 }
 
 @Composable

@@ -20,7 +20,7 @@ import java.util.Locale
 @Composable
 fun MissionsScreen(vm: AppViewModel, s: UiState, go: (Screen) -> Unit) {
     val area = s.area
-    var base by rememberSaveable { mutableStateOf(BaseMap.best(s.customTiles)) }
+    var base by rememberSaveable { mutableStateOf(BaseMap.HYBRID) }
     var exporting by remember { mutableStateOf(false) }
     val handle = remember { MapHandle() }
     LaunchedEffect(handle.map, area?.id, area?.polygon) { handle.fit(area?.polygon?.outer ?: s.areas.flatMap { it.polygon.outer }, 60) }
