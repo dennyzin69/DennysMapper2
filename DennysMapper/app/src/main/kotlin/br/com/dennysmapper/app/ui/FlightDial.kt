@@ -36,7 +36,7 @@ import kotlin.math.sin
 /** Rumo de [from] até [to], em graus a partir do norte. */
 private fun bearing(from: GeoPoint, to: GeoPoint): Float? = runCatching {
     val v = LocalFrame(from).toLocal(to)
-    if (hypot(v.x, v.y) < 1) null else (atan2(v.x, v.y) * 180 / PI).toFloat()
+    if (hypot(v.x, v.y) < 2) null else (atan2(v.x, v.y) * 180 / PI).toFloat()
 }.getOrNull()
 
 /**
@@ -57,10 +57,10 @@ fun FlightDial(d: DroneState, here: GeoPoint?, home: GeoPoint?, phone: GeoPoint?
                 canvas.nativeCanvas.drawText(t, p.x, p.y - (paint.ascent() + paint.descent()) / 2, paint)
             }
             drawCircle(Color(0xE60B1013), outer, c)
-            // Inclinação: nariz para cima desce o horizonte; rolagem para a direita o gira para a esquerda.
+            // Inclinação: nariz para cima desce o horizonte; a linha branca tomba para o mesmo lado que o drone.
             clipPath(Path().apply { addOval(Rect(c, inner)) }) {
                 val pitch = (d.pitchDeg ?: 0.0).toFloat().coerceIn(-45f, 45f)
-                rotate(-(d.rollDeg ?: 0.0).toFloat(), c) {
+                rotate((d.rollDeg ?: 0.0).toFloat(), c) {
                     val y = c.y + pitch / 45f * inner
                     drawRect(Color(0xFF2F6F9F), Offset(c.x - outer * 2, c.y - outer * 3), Size(outer * 4, y - (c.y - outer * 3)))
                     drawRect(Color(0xFF6B4F2F), Offset(c.x - outer * 2, y), Size(outer * 4, outer * 3))
@@ -75,11 +75,6 @@ fun FlightDial(d: DroneState, here: GeoPoint?, home: GeoPoint?, phone: GeoPoint?
                     else drawLine(if (k % 45 == 0) Soft else Soft.copy(alpha = 0.4f), at(a, outer * 0.92f), at(a, outer * if (k % 45 == 0) 0.76f else 0.84f), 1.2.dp.toPx())
                 }
                 if (here != null && phone != null) bearing(here, phone)?.let { b -> at(b - heading, outer * 0.7f).let { p -> drawCircle(Color.White, outer * 0.09f, p); drawCircle(Color(0xFF3B8BFF), outer * 0.065f, p) } }
-                if (here != null && home != null) bearing(here, home)?.let { b ->
-                    val p = at(b - heading, outer * 0.86f)
-                    drawCircle(Color(0xFFE86A17), outer * 0.13f, p)
-                    text("H", p, android.graphics.Color.WHITE, outer * 0.19f, true)
-                }
                 val vn = d.vNorth; val ve = d.vEast
                 if (vn != null && ve != null && hypot(vn, ve) > 0.3) {
                     val dir = (atan2(ve, vn) * 180 / PI).toFloat() - heading
@@ -89,6 +84,14 @@ fun FlightDial(d: DroneState, here: GeoPoint?, home: GeoPoint?, phone: GeoPoint?
             // O drone, sempre apontando para cima.
             drawPath(Path().apply { moveTo(c.x, c.y - inner * 0.34f); lineTo(c.x + inner * 0.24f, c.y + inner * 0.28f); lineTo(c.x, c.y + inner * 0.14f); lineTo(c.x - inner * 0.24f, c.y + inner * 0.28f); close() }, Color.White)
             drawPath(Path().apply { moveTo(c.x, c.y - outer * 0.9f); lineTo(c.x - outer * 0.07f, c.y - outer); lineTo(c.x + outer * 0.07f, c.y - outer); close() }, Amber)
+            // A base fica sempre visível: no anel, na direção dela, ou sob o drone quando ele está em cima.
+            if (home != null) {
+                val b = if (here != null && heading != null) bearing(here, home) else null
+                val p = if (b != null && heading != null) at(b - heading, outer * 0.86f) else Offset(c.x, c.y + inner * 0.62f)
+                drawCircle(Color.White, outer * 0.155f, p)
+                drawCircle(Color(0xFFE86A17), outer * 0.13f, p)
+                text("H", p, android.graphics.Color.WHITE, outer * 0.19f, true)
+            }
         }
         Column(Modifier.padding(start = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             fun deg(v: Double?) = v?.let { "${it.roundToInt()}°" } ?: "—"

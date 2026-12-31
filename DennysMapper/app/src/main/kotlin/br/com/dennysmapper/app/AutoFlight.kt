@@ -58,7 +58,9 @@ class AutoFlight(private val drone: DroneLink) {
     private var since = 0L
     private var last = 0L
     private var granted = false
-    private var confirmed = false
+    private var asked = 0
+    private var modeSeen = false
+    private var modeLostAt = 0L
     private var token = 0
     private var badShots = 0
     private var place: GeoPoint? = null
@@ -91,7 +93,7 @@ class AutoFlight(private val drone: DroneLink) {
         val d = drone.state.value
         obstacles(job, d, limits, now).firstOrNull()?.let { return it }
         this.job = job
-        block = 0; flown.clear(); badShots = 0; granted = false; confirmed = false; last = now; goHomeAfter = false; releaseTries = 0; place = null; doneAt = 0
+        block = 0; flown.clear(); badShots = 0; granted = false; asked = 0; modeSeen = false; modeLostAt = 0; last = now; goHomeAfter = false; releaseTries = 0; place = null; doneAt = 0
         token++
         newPilot()
         status = AutoStatus(total = job.blocks.sumOf { it.photos.size }, revision = status.revision + 1)
@@ -130,6 +132,11 @@ class AutoFlight(private val drone: DroneLink) {
 
     private fun handover(now: Long) {
         phase(AutoPhase.HANDOVER, now, "Assumindo o comando")
+        ask()
+    }
+
+    private fun ask() {
+        asked++
         drone.takeControl(guard(token) { e -> if (e != null) stop("O drone não entregou o comando ao app: $e") else granted = true })
     }
 
@@ -193,9 +200,14 @@ class AutoFlight(private val drone: DroneLink) {
                 else if (now - since > 25_000) stop("A decolagem não terminou")
             }
             AutoPhase.HANDOVER -> {
+                val waited = now - since
                 if (granted) drone.send(StickCommand(0.0, 0.0, 0.0, 0.0))
-                if (granted && d.appInControl == true) { confirmed = true; phase(AutoPhase.FLYING, now, PilotPhase.CLIMB.label) }
-                else if (now - since > 5000) stop("O drone não confirmou a entrega do comando${reason(d)}. Confira se a chave do controle está em N")
+                when {
+                    granted && d.appInControl == true && (d.appMode == true || waited > 6000) -> phase(AutoPhase.FLYING, now, PilotPhase.CLIMB.label)
+                    // Logo após a decolagem o primeiro pedido às vezes não vale, mesmo aceito.
+                    waited > 3000 && asked < 2 -> ask()
+                    waited > 9000 -> stop("O drone não entregou o comando ao app${reason(d)}.\nEnvie isto ao Claude: aceito=$granted, ligado=${d.appInControl}, dono=${d.controlOwner}, modo=${d.flightMode}, motivo=${d.controlReason}")
+                }
             }
             AutoPhase.FLYING -> fly(j, d, here, now, dt)
             else -> Unit
@@ -205,6 +217,9 @@ class AutoFlight(private val drone: DroneLink) {
     private fun fly(j: AutoJob, d: DroneState, here: GeoPoint?, now: Long, dt: Double) {
         if (d.appInControl != true) return stop("O comando voltou para o controle${reason(d)}")
         if (d.flying == false) return stop("O drone pousou")
+        // Se o drone já esteve no modo do app e saiu dele, outro está comandando.
+        if (d.appMode == true) { modeSeen = true; modeLostAt = 0 }
+        else if (modeSeen) { if (modeLostAt == 0L) modeLostAt = now else if (now - modeLostAt > 700) return stop("O drone saiu do modo automático${reason(d)}. O comando é seu") }
         val height = d.heightM; val heading = d.headingDeg; val vn = d.vNorth; val ve = d.vEast
         if (here == null || height == null || heading == null || vn == null || ve == null) return stop("Faltam dados de voo do drone")
 

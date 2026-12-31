@@ -1,4 +1,4 @@
-# Arquitetura (versão 0.5.1)
+# Arquitetura (versão 0.5.2)
 
 ```
 :app ─┬─ :core:planner ─── :core:geo
@@ -26,7 +26,9 @@ Regra: na dúvida, para no ar e devolve o comando. Param a missão: manche mexid
 
 O andamento é salvo em `andamento.geojson` a cada foto. Ao mudar direção, altura ou contorno, `SurveyPlanner.plan` recebe as faixas prontas e planeja só o resto, com uma faixa de sobreposição.
 
-Sem desvio de obstáculos. O que o drone faz se o app fechar no meio do voo ainda precisa ser verificado no simulador da aeronave.
+Sem desvio de obstáculos. Se o app fechar no meio do voo, a expectativa é o drone ficar parado no ar, sem voltar sozinho (relato de outros projetos com Virtual Stick; falta confirmar neste aparelho): mude a chave de modo do controle para retomar.
+
+O Mini 3 informa o dono do comando como UNKNOWN mesmo depois de entregá-lo (issue 829 da MSDK). Por isso vale `isVirtualStickEnable` com dono diferente de RC e OSDK, mais o modo de voo VIRTUAL_STICK quando informado.
 
 ## Situação
 

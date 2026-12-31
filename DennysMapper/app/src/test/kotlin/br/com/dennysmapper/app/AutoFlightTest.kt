@@ -24,17 +24,17 @@ class AutoFlightTest {
         var control = false; var taking = false; var going = false
         var drain = 0.0; var battery = 95.0
         var photos = 0; var refusePhotos = false; var refuseControl: String? = null; var refuseRelease = 0
-        var sentWithoutControl = 0; var frozen = false; var goHomeCalls = 0
+        var sentWithoutControl = 0; var frozen = false; var hideControl = false; var reportsMode = true; var enables = 0; var needsEnables = 1; var goHomeCalls = 0
         init { val g = f.toGeo(p); state.value = state.value.copy(homeLat = g.lat, homeLon = g.lon); publish() }
 
-        fun publish() { val g = f.toGeo(p); if (!frozen) state.value = state.value.copy(lat = g.lat, lon = g.lon); state.value = state.value.copy(heightM = h, headingDeg = hd, vNorth = vy, vEast = vx, verticalSpeed = vz, batteryPercent = battery.toInt(), appInControl = control, updatedAtMs = now) }
+        fun publish() { val g = f.toGeo(p); if (!frozen) state.value = state.value.copy(lat = g.lat, lon = g.lon); state.value = state.value.copy(heightM = h, headingDeg = hd, vNorth = vy, vEast = vx, verticalSpeed = vz, batteryPercent = battery.toInt(), appInControl = control && !hideControl, controlOwner = "UNKNOWN", appMode = if (reportsMode) control && enables >= needsEnables else null, updatedAtMs = now) }
         fun advance() {
             now += 100
             val s = state.value
             if (s.flying == true) battery -= drain
             var wx = 0.0; var wy = 0.0; var wz = 0.0
             val c = command
-            if (control && c != null) { val a = hd * PI / 180; wx = c.forward * sin(a) + c.right * cos(a); wy = c.forward * cos(a) - c.right * sin(a); wz = c.up; hd = (hd + c.yawRateDeg * 0.1 + 360) % 360 }
+            if (control && c != null && enables >= needsEnables) { val a = hd * PI / 180; wx = c.forward * sin(a) + c.right * cos(a); wy = c.forward * cos(a) - c.right * sin(a); wz = c.up; hd = (hd + c.yawRateDeg * 0.1 + 360) % 360 }
             if (taking) { wz = 1.0; if (h > 1.2) { taking = false } }
             if (going) { val d = Vec2(-25.0, -25.0) - p; val m = hypot(d.x, d.y); if (m > 1) { wx = d.x / m * 8; wy = d.y / m * 8 } else { wz = -2.0; if (h <= 0.1) { going = false; state.value = state.value.copy(flying = false) } } }
             vx += (wx - vx) * 0.25; vy += (wy - vy) * 0.25; vz += (wz - vz) * 0.25
@@ -50,7 +50,7 @@ class AutoFlightTest {
         override fun startReturnHome(done: CommandResult) { goHomeCalls++; going = true; done(null) }
         override fun stopReturnHome(done: CommandResult) { going = false; done(null) }
         override fun takeOff(done: CommandResult) { taking = true; state.value = state.value.copy(flying = true); done(null) }
-        override fun takeControl(done: CommandResult) { if (refuseControl != null) done(refuseControl) else { control = true; done(null) } }
+        override fun takeControl(done: CommandResult) { if (refuseControl != null) done(refuseControl) else { control = true; enables++; done(null) } }
         override fun releaseControl(done: CommandResult) { if (refuseRelease > 0) { refuseRelease--; done("ocupado") } else { control = false; command = null; done(null) } }
         override fun send(command: StickCommand) { if (!control) sentWithoutControl++; this.command = command }
         override fun preparePhotos(done: CommandResult) = done(null)
@@ -147,6 +147,20 @@ class AutoFlightTest {
         val far = SurveyPlanner.plan(GeoPolygon(area.outer.map { GeoPoint(it.lat + 0.02, it.lon) }), form.toParams())
         val d = Fake(); assertTrue(AutoFlight(d).start(job(far), d.now, limits)!!.contains("limite"))
     }
+
+    /** O Mini 3 informa dono desconhecido, pode não informar o modo e às vezes só obedece ao segundo pedido. */
+    @Test fun entregaDoComandoNoMini3() {
+        for ((mode, needs) in listOf(true to 1, false to 1, true to 2)) {
+            val d = Fake().apply { reportsMode = mode; needsEnables = needs }; val a = AutoFlight(d)
+            assertNull(a.start(job(plan), d.now, limits)); assertTrue(run(a, d))
+            assertEquals("${a.status.message}", AutoPhase.DONE, a.status.phase); assertEquals(if (mode) needs else 2, d.enables)
+        }
+        val d = Fake().apply { hideControl = true }; val a = AutoFlight(d)
+        a.start(job(plan), d.now, limits); assertTrue(run(a, d, 60))
+        assertTrue(a.status.message!!, a.status.message!!.contains("dono=UNKNOWN")); settle(a, d, 8); assertFalse(d.control)
+    }
+
+    @Test fun saiuDoModoAutomatico() { val (_, a) = interrupted { x, _ -> x.needsEnables = 99 }; assertTrue(a.status.message!!, a.status.message!!.contains("modo automático")) }
 
     @Test fun modelosDeDrone() {
         assertEquals(DroneModel.MINI_3, DroneModel.of("DJI Mini 3")); assertEquals(DroneModel.MINI_4_PRO, DroneModel.of("DJI Mini 4 Pro"))

@@ -31,13 +31,18 @@ class MissionPilotTest {
         val photos get() = steps.filter { it.second.photo }.map { it.first }
     }
 
-    private fun fly(plan: SurveyPlan, params: SurveyParams, d: Drone, block: FlightBlock = plan.blocks[0], stopAtPhoto: Int = Int.MAX_VALUE, maxS: Double = 4000.0): Flight {
+    private fun fly(plan: SurveyPlan, params: SurveyParams, d: Drone, block: FlightBlock = plan.blocks[0], stopAtPhoto: Int = Int.MAX_VALUE, slow: Boolean = false, maxS: Double = 4000.0): Flight {
         val pilot = MissionPilot(block, params.heightM, plan.azimuthDeg, params.speedMs, plan.geometry.photoSpacingM)
         val log = ArrayList<Pair<Vec2, PilotStep>>()
         val dt = 0.1
         var t = 0.0
+        var seen = d.p; var seenV = d.v; var tick = 0
         while (t < maxS) {
-            val s = pilot.step(PilotInput(f.toGeo(d.p + d.bias), d.h, d.heading, d.v.y, d.v.x, dt))
+            // Telemetria lenta, como no Mini 3: posição 5 vezes e velocidade 1 vez por segundo.
+            if (!slow || tick % 2 == 0) seen = d.p + d.bias
+            if (!slow || tick % 10 == 0) seenV = d.v
+            tick++
+            val s = pilot.step(PilotInput(f.toGeo(seen), d.h, d.heading, seenV.y, seenV.x, dt))
             log += d.p to s
             assertTrue(abs(s.command.vUp) <= 3.0 && hypot(s.command.vNorth, s.command.vEast) <= params.speedMs + 2.1 && abs(s.command.yawRateDeg) <= 30.0)
             if (log.count { it.second.photo } >= stopAtPhoto) break
@@ -84,7 +89,7 @@ class MissionPilotTest {
             val params = SurveyParams(heightM = r.nextDouble(30.0, 110.0), speedMs = r.nextDouble(3.0, 10.0), azimuthDeg = r.nextDouble(0.0, 360.0), marginM = 6.0, reverse = r.nextBoolean())
             val plan = SurveyPlanner.plan(if (n % 2 == 0) rect else u, params)
             val a = r.nextDouble(0.0, 2 * PI); val w = r.nextDouble(0.0, 8.0)
-            val run = fly(plan, params, Drone(Vec2(r.nextDouble(-80.0, 280.0), r.nextDouble(-80.0, 300.0)), 4.0, r.nextDouble(0.0, 360.0), r, Vec2(cos(a) * w, sin(a) * w), noise = 1.0))
+            val run = fly(plan, params, Drone(Vec2(r.nextDouble(-80.0, 280.0), r.nextDouble(-80.0, 300.0)), 4.0, r.nextDouble(0.0, 360.0), r, Vec2(cos(a) * w, sin(a) * w), noise = 1.0), slow = n % 3 != 0)
             assertEquals("voo $n: ${run.last.fault}", PilotPhase.DONE, run.last.phase)
             assertEquals("voo $n", plan.blocks[0].photos.size, run.photos.size)
             val first = run.steps.indexOfFirst { it.second.target > 0 }

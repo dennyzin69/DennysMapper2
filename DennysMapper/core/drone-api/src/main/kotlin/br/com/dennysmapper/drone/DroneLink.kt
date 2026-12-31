@@ -45,6 +45,10 @@ data class DroneState(
     val vEast: Double? = null,
     /** O aplicativo está com o comando do drone. */
     val appInControl: Boolean? = null,
+    /** O drone está no modo de voo comandado pelo app. null = não informado. */
+    val appMode: Boolean? = null,
+    /** Dono do comando como o drone informa. O Mini 3 responde sempre UNKNOWN. */
+    val controlOwner: String? = null,
     /** Por que o comando mudou de mãos na última vez. */
     val controlReason: String? = null,
     /** Maior deslocamento entre os manches do controle, de 0 a 1. */

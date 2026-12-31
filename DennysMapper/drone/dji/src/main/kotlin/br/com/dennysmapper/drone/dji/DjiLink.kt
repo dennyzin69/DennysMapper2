@@ -27,6 +27,7 @@ import dji.sdk.keyvalue.value.common.LocationCoordinate2D
 import dji.sdk.keyvalue.value.flightcontroller.FlightControlAuthority
 import dji.sdk.keyvalue.value.flightcontroller.FlightControlAuthorityChangeReason
 import dji.sdk.keyvalue.value.flightcontroller.FlightCoordinateSystem
+import dji.sdk.keyvalue.value.flightcontroller.FlightMode
 import dji.sdk.keyvalue.value.flightcontroller.RollPitchControlMode
 import dji.sdk.keyvalue.value.flightcontroller.VerticalControlMode
 import dji.sdk.keyvalue.value.flightcontroller.VirtualStickFlightControlParam
@@ -144,11 +145,13 @@ object DjiLink : DroneLink {
         on(FlightControllerKey.KeyIsHomeLocationSet) { copy(homeSet = it) }
         on(FlightControllerKey.KeyHomeLocation) { p ->
             val ok = p != null && p.latitude in -90.0..90.0 && p.longitude in -180.0..180.0 && !(p.latitude == 0.0 && p.longitude == 0.0)
-            copy(homeLat = p?.latitude.takeIf { ok }, homeLon = p?.longitude.takeIf { ok })
+            // Uma leitura vazia no meio do voo não apaga a base conhecida; ela só some quando o drone desconecta.
+            if (ok) copy(homeLat = p!!.latitude, homeLon = p.longitude) else this
         }
         on(FlightControllerKey.KeyIsFlying) { copy(flying = it) }
+        on(FlightControllerKey.KeyFlightMode) { m -> copy(appMode = m?.let { it == FlightMode.VIRTUAL_STICK }) }
         on(FlightControllerKey.KeyFlightModeString) { copy(flightMode = it) }
-        on(FlightControllerKey.KeyFlightTimeInSeconds) { copy(flightTimeS = it) }
+        on(FlightControllerKey.KeyFlightTimeInSeconds) { copy(flightTimeS = it?.div(10)) } // vem em décimos de segundo
         on(FlightControllerKey.KeyGoHomeHeight) { copy(returnHeightM = it) }
         on(FlightControllerKey.KeyFailsafeAction) { copy(lostSignalAction = it?.name) }
         on(RemoteControllerKey.KeyBatteryInfo) { copy(controllerBattery = it?.batteryPercent?.takeIf { p -> p in 0..100 }) }
@@ -239,8 +242,10 @@ object DjiLink : DroneLink {
 
     private val control = object : VirtualStickStateListener {
         override fun onVirtualStickStateUpdate(stickState: VirtualStickState) {
-            val mine = stickState.isVirtualStickEnable && stickState.currentFlightControlAuthorityOwner == FlightControlAuthority.MSDK
-            _state.update { it.copy(appInControl = mine) }
+            // O Mini 3 entrega o comando, mas informa o dono como UNKNOWN; só RC e OSDK significam que outro comanda.
+            val owner: FlightControlAuthority? = stickState.currentFlightControlAuthorityOwner
+            val mine = stickState.isVirtualStickEnable && owner != FlightControlAuthority.RC && owner != FlightControlAuthority.OSDK
+            _state.update { it.copy(appInControl = mine, controlOwner = owner?.name) }
         }
 
         override fun onChangeReasonUpdate(reason: FlightControlAuthorityChangeReason) = _state.update { it.copy(controlReason = reason.name) }
