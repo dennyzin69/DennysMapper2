@@ -48,7 +48,8 @@ fun PointsScreen(vm: AppViewModel, s: UiState, d: DroneState, toPlan: () -> Unit
     var polygon by rememberSaveable { mutableStateOf(false) }
     var format by remember { mutableStateOf(GisFormat.KML) }
     var editing by remember { mutableStateOf<Spot?>(null) }
-    var clear by remember { mutableStateOf(false) }
+    var clear by remember(s.folder) { mutableStateOf(false) }
+    var naming by remember { mutableStateOf(false) }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri -> uri?.let { vm.exportSpots(it, format, polygon) } }
     PanelLayout(main = {
         Column(Modifier.fillMaxSize()) {
@@ -60,12 +61,15 @@ fun PointsScreen(vm: AppViewModel, s: UiState, d: DroneState, toPlan: () -> Unit
             PositionBar(d)
         }
     }) {
+    FolderPicker(vm, s)
+    val folder = s.folder ?: return@PanelLayout
+    val spots = s.folderSpots
     CollectPanel(vm, s, d)
-    if (s.spots.isEmpty()) {
+    if (spots.isEmpty()) {
         Text("Nenhum ponto ainda. Decole pelo controle, leve o drone até o local e toque em Coletar ponto aqui.", color = Soft)
         return@PanelLayout
     }
-    val shape = remember(s.spots) { runCatching { spotsPolygon(s.spots) } }
+    val shape = remember(spots) { runCatching { spotsPolygon(spots) } }
     Glass(Modifier.fillMaxWidth()) {
         Title("Usar os pontos")
         Text(
@@ -81,13 +85,13 @@ fun PointsScreen(vm: AppViewModel, s: UiState, d: DroneState, toPlan: () -> Unit
             GlassButton("Como polígono", Modifier.weight(1f), enabled = shape.isSuccess, active = polygon) { polygon = true }
         }
         ButtonGrid(listOf(GisFormat.KML to "KML", GisFormat.SHP_ZIP to "Shapefile", GisFormat.KMZ to "KMZ", GisFormat.GEOJSON to "GeoJSON", GisFormat.GPX to "GPX"), 2) { (f, label), m ->
-            GlassButton(label, m, enabled = !polygon || shape.isSuccess) { format = f; save.launch("${if (polygon) "poligono" else "pontos"}.${f.extension}") }
+            GlassButton(label, m, enabled = !polygon || shape.isSuccess) { format = f; save.launch("${folderLabel(folder).replace(Regex("[^\\p{L}0-9 _-]"), "")} ${if (polygon) "poligono" else "pontos"}.${f.extension}") }
         }
     }
     Glass(Modifier.fillMaxWidth()) {
-        Title("${s.spots.size} pontos")
+        Title("${folderLabel(folder)} · ${spots.size} pontos")
         Text("Posição pelo GPS do drone, com erro de alguns metros. Não substitui GPS de precisão (RTK).", color = Soft, style = MaterialTheme.typography.bodySmall)
-        s.spots.forEach { p ->
+        spots.forEach { p ->
             Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(p.name, color = Ink)
@@ -96,9 +100,11 @@ fun PointsScreen(vm: AppViewModel, s: UiState, d: DroneState, toPlan: () -> Unit
                 GlassButton("Editar") { editing = p }
             }
         }
-        GlassButton(if (clear) "Confirmar: apagar todos" else "Apagar todos", Modifier.fillMaxWidth().padding(top = 8.dp), color = Danger) { if (clear) { vm.clearSpots(); clear = false } else clear = true }
+        GlassButton("Mudar nome da pasta", Modifier.fillMaxWidth().padding(top = 8.dp)) { naming = true }
+        GlassButton(if (clear) "Confirmar: apagar pasta e pontos" else "Apagar esta pasta", Modifier.fillMaxWidth().padding(top = 8.dp), color = Danger) { if (clear) { vm.deleteFolder(); clear = false } else clear = true }
     }
     }
+    if (naming) NameDialog("Mudar nome da pasta", "Nome da fazenda ou do serviço", s.folder.orEmpty(), { naming = false }) { vm.renameFolder(it) }
     editing?.let { p ->
         Panel({ editing = null }) {
             var name by remember(p.id) { mutableStateOf(p.name) }

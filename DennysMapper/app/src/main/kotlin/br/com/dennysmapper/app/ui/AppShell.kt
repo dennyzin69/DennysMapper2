@@ -5,6 +5,7 @@ import android.content.pm.ActivityInfo
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -42,6 +43,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import br.com.dennysmapper.app.App
 import br.com.dennysmapper.app.AppViewModel
+import br.com.dennysmapper.app.BuildConfig
 import br.com.dennysmapper.app.R
 import br.com.dennysmapper.app.UiState
 import br.com.dennysmapper.drone.DroneState
@@ -104,10 +106,10 @@ fun AppShell(vm: AppViewModel = viewModel()) {
                 }
                 Crossfade(screen, Modifier.weight(1f), label = "tela") { t ->
                     when (t) {
-                        Screen.HOME -> HomeScreen(vm, s, d) { to, cam -> camera = cam; go(to) }
-                        Screen.FLY -> FlyScreen(vm, s, d, camera, ::back) { go(Screen.PLANS) }
+                        Screen.HOME -> HomeScreen(d, wide) { to, cam -> camera = cam; go(to) }
+                        Screen.FLY -> FlyScreen(vm, s, d, camera, ::back) { camera = false; go(it) }
                         Screen.PLANS -> PlansScreen(vm, s, ::go)
-                        Screen.MAP -> MapsScreen(vm, s) { go(Screen.PLAN) }
+                        Screen.MAP -> MapsScreen(vm, s, d) { go(Screen.PLAN) }
                         Screen.PLAN -> MissionsScreen(vm, s) { camera = false; go(it) }
                         Screen.SETTINGS -> SettingsScreen(vm, s, d)
                         Screen.POINTS -> PointsScreen(vm, s, d) { go(Screen.PLAN) }
@@ -186,30 +188,36 @@ fun connectionText(d: DroneState) = when {
 }
 
 @Composable
-private fun HomeScreen(vm: AppViewModel, s: UiState, d: DroneState, go: (Screen, Boolean) -> Unit) = ScrollScreen {
-    Text("SkyMap", style = MaterialTheme.typography.headlineMedium, color = Ink)
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        HomeCard("Câmera", if (d.aircraftConnected) "Ao vivo e voo" else "Drone desconectado", R.drawable.dennys_fly, Modifier.weight(1f)) { go(Screen.FLY, true) }
-        HomeCard("Planos de voo", if (s.areas.isEmpty()) "Criar ou importar" else "${s.areas.size} talhões", R.drawable.dennys_missions, Modifier.weight(1f)) { go(Screen.PLANS, false) }
-    }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        HomeCard("Coletar pontos", if (s.spots.isEmpty()) "Marcar com o drone" else "${s.spots.size} pontos", R.drawable.dennys_pin, Modifier.weight(1f)) { go(Screen.POINTS, false) }
-        HomeCard("Ajustes", "Botões, voz e mapa", R.drawable.dennys_settings, Modifier.weight(1f)) { go(Screen.SETTINGS, false) }
-    }
-    s.sessions.values.forEach { x ->
-        Glass(Modifier.fillMaxWidth().clickable { vm.select(x.area.id); go(Screen.FLY, false) }) {
-            Title("Continuar ${x.area.name}")
-            Text("Missão começada, com partes a voar", color = Amber)
+private fun HomeScreen(d: DroneState, wide: Boolean, go: (Screen, Boolean) -> Unit) = ScrollScreen {
+    val cards = @Composable {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            HomeCard("Câmera", if (d.aircraftConnected) "Ao vivo, mapa e voo" else "Drone desconectado", R.drawable.dennys_fly, Modifier.weight(1f)) { go(Screen.FLY, true) }
+            HomeCard("Ajustes", "Botões, voz e mapa", R.drawable.dennys_settings, Modifier.weight(1f)) { go(Screen.SETTINGS, false) }
         }
     }
-    Glass(Modifier.fillMaxWidth()) {
-        Title("Equipamento")
-        Text(connectionText(d), color = if (d.sdk == SdkPhase.FAILED) Amber else Soft, modifier = Modifier.padding(vertical = 8.dp))
-        if (d.controllerConnected) MetricGrid(listOf(
-            "Drone" to (d.batteryPercent?.let { "$it%" } ?: "—"), "Controle" to (d.controllerBattery?.let { "$it%" } ?: "—"), "Satélites" to (d.satellites?.toString() ?: "—"),
-        ), 3)
+    val gear = @Composable {
+        Glass(Modifier.fillMaxWidth()) {
+            Title("Equipamento")
+            Text(connectionText(d), color = if (d.sdk == SdkPhase.FAILED) Amber else Soft, modifier = Modifier.padding(vertical = 8.dp))
+            if (d.controllerConnected) MetricGrid(listOf(
+                "Drone" to (d.batteryPercent?.let { "$it%" } ?: "—"), "Controle" to (d.controllerBattery?.let { "$it%" } ?: "—"), "Satélites" to (d.satellites?.toString() ?: "—"),
+            ), 3)
+        }
+    }
+    if (wide) Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
+        Logo(190)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) { cards(); gear() }
+    } else {
+        Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) { Logo(220) }
+        cards(); gear()
+    }
+    Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
+        Text("SkyMap ${BuildConfig.VERSION_NAME} · compilação ${BuildConfig.VERSION_CODE} de ${BuildConfig.BUILD_DATE}", color = Soft, style = MaterialTheme.typography.bodySmall)
     }
 }
+
+@Composable
+private fun Logo(size: Int) = Image(painterResource(R.drawable.dennys_logo), contentDescription = "SkyMap Drone", modifier = Modifier.size(size.dp))
 
 @Composable
 private fun HomeCard(title: String, detail: String, @DrawableRes icon: Int, modifier: Modifier, onClick: () -> Unit) = Glass(modifier.clickable(onClick = onClick), padding = 16.dp) {

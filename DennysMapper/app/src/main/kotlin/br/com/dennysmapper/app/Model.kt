@@ -104,7 +104,10 @@ data class Session(
 }
 
 /** Ponto marcado com o drone parado no ar. A posição é a do drone, com a precisão do GPS dele. */
-data class Spot(val name: String, val point: GeoPoint, val heightM: Double?, val satellites: Int?, val takenAt: Long, val id: String = UUID.randomUUID().toString())
+data class Spot(val name: String, val point: GeoPoint, val heightM: Double?, val satellites: Int?, val takenAt: Long, val id: String = UUID.randomUUID().toString(), val folder: String = "")
+
+/** Próximo nome livre dentro da pasta. */
+fun nextSpotName(folder: List<Spot>) = "Ponto ${(folder.mapNotNull { it.name.removePrefix("Ponto ").toIntOrNull() }.maxOrNull() ?: 0) + 1}"
 
 /** Contorno na ordem em que os pontos foram coletados. */
 fun spotsPolygon(spots: List<Spot>): GeoPolygon {
@@ -160,14 +163,14 @@ object Codec {
     }, "andamento").bytes
 
     fun spotFeatures(list: List<Spot>) = list.map { p ->
-        Feature(Geometry.Point(p.point.copy(alt = p.heightM)), p.name, mapOf("altura_m" to p.heightM, "satelites" to p.satellites?.toLong(), "coletado" to p.takenAt, "ponto_id" to p.id))
+        Feature(Geometry.Point(p.point.copy(alt = p.heightM)), p.name, mapOf("altura_m" to p.heightM, "satelites" to p.satellites?.toLong(), "coletado" to p.takenAt, "ponto_id" to p.id, "pasta" to p.folder))
     }
 
     fun encodeSpots(list: List<Spot>) = Gis.write(GisFormat.GEOJSON, spotFeatures(list), "pontos").bytes
 
     fun decodeSpots(bytes: ByteArray) = Gis.read(GisFormat.GEOJSON, bytes.inputStream()).features.filter { it.geometry is Geometry.Point }.map { f ->
         val g = (f.geometry as Geometry.Point).p
-        Spot(f.name ?: "Ponto", g.copy(alt = null), g.alt, f.properties["satelites"]?.toString()?.toDoubleOrNull()?.toInt(), (f.properties["coletado"] as? Long) ?: 0L, f.properties["ponto_id"]?.toString() ?: UUID.randomUUID().toString())
+        Spot(f.name ?: "Ponto", g.copy(alt = null), g.alt, f.properties["satelites"]?.toString()?.toDoubleOrNull()?.toInt(), (f.properties["coletado"] as? Long) ?: 0L, f.properties["ponto_id"]?.toString() ?: UUID.randomUUID().toString(), f.properties["pasta"]?.toString().orEmpty())
     }
 
     fun decodeSessions(bytes: ByteArray): List<Session> {

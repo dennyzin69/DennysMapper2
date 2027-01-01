@@ -2,14 +2,12 @@ package br.com.dennysmapper.app.ui
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import br.com.dennysmapper.app.AppViewModel
@@ -20,8 +18,7 @@ import kotlin.math.roundToInt
 
 /** Missão automática: começar, acompanhar, pausar, mudar a direção do que falta e continuar. */
 @Composable
-fun AutoPanel(vm: AppViewModel, s: UiState, d: DroneState, toPlans: () -> Unit) = Glass(Modifier.fillMaxWidth()) {
-    var confirm by remember { mutableStateOf(false) }
+fun AutoPanel(vm: AppViewModel, s: UiState, d: DroneState, toPlans: () -> Unit, start: () -> Unit) = Glass(Modifier.fillMaxWidth()) {
     var restart by remember { mutableStateOf(false) }
     val a = s.auto
     val plan = s.plan
@@ -51,32 +48,9 @@ fun AutoPanel(vm: AppViewModel, s: UiState, d: DroneState, toPlans: () -> Unit) 
     GlassButton(
         if (started) "Continuar de onde parou" else if (a.phase == AutoPhase.DONE) "Refazer missão" else "Iniciar missão", Modifier.fillMaxWidth().padding(top = 8.dp),
         enabled = s.obstacles.isEmpty() && !a.returning, active = s.obstacles.isEmpty() && !a.returning,
-    ) { confirm = true }
+    ) { start() }
     if (started) GlassButton("Refazer desde o início", Modifier.fillMaxWidth().padding(top = 8.dp), color = Danger) { restart = true }
 
-    if (confirm) {
-        var checked by remember { mutableStateOf(false) }
-        val lost = d.lostSignalAction.orEmpty().uppercase().let { n -> when { "HOME" in n -> "voltar para casa"; "HOVER" in n -> "parar no ar"; "LAND" in n -> "pousar"; else -> "não informado" } }
-        AlertDialog(
-            onDismissRequest = { confirm = false },
-            title = { Text(if (d.flying == true) "Entregar o comando ao app?" else "Decolar e voar sozinho?") },
-            text = {
-                Column {
-                    Text(
-                        (if (d.flying == true) "" else "O drone decola, ") + "sobe a ${s.form.height} m em linha reta, vai até a rota, fotografa e volta para casa no fim ou com a bateria em ${s.returnBattery}%.\n\n" +
-                            "Altura de retorno: ${d.returnHeightM?.let { "$it m" } ?: "não informada"}\nSe perder o sinal: $lost\n\n" +
-                            "O app não desvia de obstáculos. Fique com o controle na mão e o drone à vista.",
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked, { checked = it })
-                        Text("A subida, a rota e o retorno estão livres de árvores, fios e pessoas")
-                    }
-                }
-            },
-            confirmButton = { TextButton({ confirm = false; vm.startAuto() }, enabled = checked) { Text(if (d.flying == true) "Iniciar" else "Decolar") } },
-            dismissButton = { TextButton({ confirm = false }) { Text("Cancelar") } },
-        )
-    }
     if (restart) AlertDialog(
         onDismissRequest = { restart = false },
         title = { Text("Refazer desde o início?") },

@@ -34,12 +34,14 @@ import kotlin.math.roundToInt
 enum class FlyView(val label: String) { MAP("Mapa"), CAMERA("Câmera"), SPLIT("Dividido") }
 
 @Composable
-fun FlyScreen(vm: AppViewModel, s: UiState, d: DroneState, startOnCamera: Boolean, back: () -> Unit, toMissions: () -> Unit) {
+fun FlyScreen(vm: AppViewModel, s: UiState, d: DroneState, startOnCamera: Boolean, back: () -> Unit, go: (Screen) -> Unit) {
+    val toMissions = { go(Screen.PLANS) }
     var mode by rememberSaveable { mutableStateOf(if (startOnCamera) FlyView.CAMERA else FlyView.MAP) }
     var base by rememberSaveable { mutableStateOf(BaseMap.HYBRID) }
     var mini by rememberSaveable { mutableStateOf(Mini.VIEW) }
-    // Vindo de um plano de voo, o painel da missão já abre.
-    var panel by rememberSaveable { mutableStateOf(if (startOnCamera) null else FlyPanel.MISSION) }
+    var panel by rememberSaveable { mutableStateOf<FlyPanel?>(null) }
+    // Iniciar o voo tem dois passos: confirmar no aviso e arrastar o dedo.
+    var launch by remember { mutableStateOf(0) }
     var askReturn by remember { mutableStateOf(false) }
     val handle = remember { MapHandle() }
     val route = remember(s.plan) { s.plan?.route().orEmpty() }
@@ -54,7 +56,12 @@ fun FlyScreen(vm: AppViewModel, s: UiState, d: DroneState, startOnCamera: Boolea
     var centered by rememberSaveable { mutableStateOf(s.centerDrone) }
     LaunchedEffect(s.centerDrone) { if (s.centerDrone != centered) { centered = s.centerDrone; handle.following = true } }
     LaunchedEffect(handle.following, here) { if (handle.following) here?.let { handle.follow(it) } }
-    LaunchedEffect(handle.map, s.plan == null) { s.area?.let { handle.fit(it.polygon.outer) } }
+    LaunchedEffect(handle.map, s.selectedId) { s.area?.let { handle.fit(it.polygon.outer) } }
+    LaunchedEffect(handle.map, s.folder) { if (s.folderSpots.isNotEmpty()) handle.fit(s.folderSpots.map { it.point }) }
+    // Áreas e pontos são do mapa: na câmera o painel deles fecha.
+    LaunchedEffect(mode) { if (mode == FlyView.CAMERA && (panel == FlyPanel.AREAS || panel == FlyPanel.POINTS)) panel = null }
+    LaunchedEffect(s.selectedId, s.obstacles.isEmpty(), auto) { if (launch != 0 && (auto || s.plan == null || s.obstacles.isNotEmpty())) { launch = 0; if (!auto) s.obstacles.firstOrNull()?.let { vm.say(it) } } }
+    fun askLaunch() { if (s.obstacles.isNotEmpty()) { panel = FlyPanel.MISSION; vm.say("Antes de voar: ${s.obstacles.first()}") } else { panel = null; launch = 1 } }
 
     // Alerta sonoro só em voo e só quando surge um problema novo.
     var known by remember { mutableStateOf(emptySet<br.com.dennysmapper.drone.Blocker>()) }
@@ -86,7 +93,7 @@ fun FlyScreen(vm: AppViewModel, s: UiState, d: DroneState, startOnCamera: Boolea
     val video = d.videoMode == true || d.recording
     val main: @Composable BoxScope.(Boolean) -> Unit = { wide ->
         FlightViews(mode, { mode = it }, mini, { mini = it }, dial = { m -> FlightDial(d, here, home, s.phone?.point, m) }, map = { m ->
-            MapCanvas(handle, base, s.customTiles, s.areas, s.selectedId, s.plan, m, track = s.track, drone = d, next = s.guidance?.let { route.getOrNull(it.nextIndex) }, phone = s.phone, done = s.done, spots = s.spots, coverage = s.gaps)
+            MapCanvas(handle, base, s.customTiles, listOfNotNull(s.area), s.selectedId, s.plan, m, track = s.track, drone = d, next = s.guidance?.let { route.getOrNull(it.nextIndex) }, phone = s.phone, done = s.done, spots = s.folderSpots, coverage = s.gaps)
         }, camera = { m ->
             Box(m.background(Color.Black), contentAlignment = Alignment.Center) {
                 CameraView(vm.drone, Modifier.fillMaxSize())
@@ -113,17 +120,20 @@ fun FlyScreen(vm: AppViewModel, s: UiState, d: DroneState, startOnCamera: Boolea
         }
         Column(Modifier.align(Alignment.TopCenter).padding(top = if (roomy) 44.dp else 72.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (auto) StopButton { vm.pauseAuto() }
+            else if (mode != FlyView.CAMERA && s.plan != null && panel == null && launch == 0 && !s.auto.returning) GlassButton(if (s.session != null) "Continuar voo" else "Iniciar voo", active = true) { askLaunch() }
             if (d.flying == true && s.blockers.isNotEmpty()) Text(s.blockers.first().message, color = Night, modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(Danger).padding(horizontal = 12.dp, vertical = 5.dp))
         }
     }
     val content: @Composable ColumnScope.(FlyPanel) -> Unit = { p ->
         when (p) {
             FlyPanel.MISSION -> {
-                AutoPanel(vm, s, d, toMissions)
+                AutoPanel(vm, s, d, toMissions) { askLaunch() }
                 if (!auto) RecordsPanel(vm, s, onlyLast = true)
                 if (s.guiding) GuidePanel(vm, s)
                 else if (s.plan != null && !auto) GlassButton("Pilotar a rota manualmente", Modifier.fillMaxWidth()) { vm.startGuide() }
             }
+            FlyPanel.AREAS -> AreasPanel(vm, s, go)
+            FlyPanel.POINTS -> PointsPanel(vm, s, d, go)
             FlyPanel.CAMERA -> if (auto) Text("Durante a missão o app controla a câmera.", color = Soft) else CameraTools(vm, s, d)
             FlyPanel.MENU -> {
                 ButtonGrid(FlyView.entries, 3) { v, m -> GlassButton(v.label, m, active = v == mode) { mode = v; panel = null } }
@@ -135,6 +145,8 @@ fun FlyScreen(vm: AppViewModel, s: UiState, d: DroneState, startOnCamera: Boolea
     val home1 = @Composable { RailButton(R.drawable.dennys_back, "Voltar") { back() } }
     val rth = @Composable { RailButton(R.drawable.dennys_return, "Voltar para casa", enabled = d.flying == true, color = Amber) { askReturn = true } }
     val mission = @Composable { RailButton(R.drawable.dennys_missions, "Missão", active = panel == FlyPanel.MISSION) { panel = if (panel == FlyPanel.MISSION) null else FlyPanel.MISSION } }
+    val areas = @Composable { RailButton(R.drawable.dennys_area, "Áreas", active = panel == FlyPanel.AREAS) { panel = if (panel == FlyPanel.AREAS) null else FlyPanel.AREAS } }
+    val points = @Composable { RailButton(R.drawable.dennys_pin, "Pontos", active = panel == FlyPanel.POINTS) { panel = if (panel == FlyPanel.POINTS) null else FlyPanel.POINTS } }
     val menu = @Composable { RailButton(R.drawable.dennys_menu, "Menu", active = panel == FlyPanel.MENU) { panel = if (panel == FlyPanel.MENU) null else FlyPanel.MENU } }
     val kind = @Composable { RailButton(if (video) R.drawable.dennys_video else R.drawable.dennys_photo, if (video) "Mudar para foto" else "Mudar para vídeo", enabled = d.cameraConnected && !d.recording && !auto) { vm.setVideoMode(!video) } }
     val shutter = @Composable { ShutterButton(video, d.recording, d.cameraConnected && !auto) { if (video) vm.toggleRecording() else vm.command("Foto enviada") { takePhoto(it) } } }
@@ -144,18 +156,36 @@ fun FlyScreen(vm: AppViewModel, s: UiState, d: DroneState, startOnCamera: Boolea
         val height = maxHeight
         val side = (maxWidth * 0.36f).coerceIn(240.dp, 320.dp)
         if (maxWidth > maxHeight) Row(Modifier.fillMaxSize()) {
-            Column(Modifier.width(52.dp).fillMaxHeight().padding(vertical = 6.dp), verticalArrangement = Arrangement.SpaceBetween, horizontalAlignment = Alignment.CenterHorizontally) { home1(); rth(); mission() }
+            // O retorno fica sempre no mesmo lugar, com ou sem os botões do mapa.
+            Box(Modifier.width(52.dp).fillMaxHeight().padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.align(Alignment.TopCenter)) { home1() }
+                rth()
+                if (mode != FlyView.CAMERA) {
+                    Box(Modifier.offset(y = 49.dp)) { areas() }
+                    Box(Modifier.offset(y = 98.dp)) { points() }
+                }
+                Box(Modifier.align(Alignment.BottomCenter)) { mission() }
+            }
             Box(Modifier.weight(1f).fillMaxHeight()) { main(true) }
             panel?.let { p -> FlyPanelColumn(p, { panel = null }, Modifier.width(side).fillMaxHeight(), content) }
             Column(Modifier.width(72.dp).fillMaxHeight().padding(vertical = 6.dp), verticalArrangement = Arrangement.SpaceBetween, horizontalAlignment = Alignment.CenterHorizontally) { menu(); kind(); shutter(); tune() }
         } else Column(Modifier.fillMaxSize()) {
-            Box(Modifier.weight(1f).fillMaxWidth()) { main(false) }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                main(false)
+                // Em pé não cabem na barra de baixo.
+                if (mode != FlyView.CAMERA) Column(Modifier.align(Alignment.CenterStart).padding(start = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    RoundButton(R.drawable.dennys_area, "Áreas", panel == FlyPanel.AREAS) { panel = if (panel == FlyPanel.AREAS) null else FlyPanel.AREAS }
+                    RoundButton(R.drawable.dennys_pin, "Pontos", panel == FlyPanel.POINTS) { panel = if (panel == FlyPanel.POINTS) null else FlyPanel.POINTS }
+                }
+            }
             panel?.let { p -> FlyPanelColumn(p, { panel = null }, Modifier.fillMaxWidth().height(height * 0.45f), content) }
             CameraReadout(d, true, Modifier.fillMaxWidth().padding(top = 6.dp), Arrangement.SpaceEvenly)
             Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) { home1(); rth(); mission(); shutter(); kind(); tune(); menu() }
         }
+        if (launch == 2) SlideToFly(if (d.flying == true) "Arraste para iniciar" else "Arraste para decolar", Modifier.align(Alignment.Center), { launch = 0; vm.startAuto() }) { launch = 0 }
     }
 
+    if (launch == 1) LaunchDialog(s, d, { launch = 2 }) { launch = 0 }
     if (askReturn) AlertDialog(
         onDismissRequest = { askReturn = false },
         title = { Text("Voltar para casa?") },

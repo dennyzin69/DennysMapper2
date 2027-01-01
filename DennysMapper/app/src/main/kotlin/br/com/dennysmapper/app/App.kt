@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 class App : Application() {
     lateinit var crashLog: CrashLog
         private set
+    val journal: Journal get() = crashLog.journal
     lateinit var drone: DroneLink
         private set
     /** Arquivo que outro app mandou abrir, esperando a tela. */
@@ -40,6 +41,7 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        if (getProcessName() == packageName) crashLog.logStart()
         val error = sdkError
         drone = if (error != null) UnavailableDrone(error) else try {
             DjiLink.also { if (getProcessName() == packageName) it.start(this, BuildConfig.HAS_DJI_KEY) }

@@ -57,6 +57,22 @@ class ToolsTest {
         assertEquals(listOf("Motores desligados"), v.update(DroneState(aircraftConnected = true, motorsOn = false), AutoStatus(), 300).phrases.map { it.text })
     }
 
+    @Test fun pastasDePontos() {
+        val p = Spot("Ponto 2", GeoPoint(-3.0, -38.0), 20.0, 15, 5L, folder = "Fazenda Boa Vista")
+        assertEquals(p, Codec.decodeSpots(Codec.encodeSpots(listOf(p)))[0])
+        // Arquivo de versão antiga, sem pasta.
+        val old = String(Codec.encodeSpots(listOf(p))).replace(Regex(",\"pasta\":\"[^\"]*\""), "")
+        assertTrue("pasta" !in old); assertEquals("", Codec.decodeSpots(old.toByteArray())[0].folder)
+        assertEquals("Ponto 3", nextSpotName(listOf(p))); assertEquals("Ponto 1", nextSpotName(emptyList()))
+    }
+
+    @Test fun diarioGuardaELimita() {
+        val f = java.io.File.createTempFile("diario", ".txt"); val j = Journal(f, 2_000)
+        repeat(200) { j.addNow("ERRO", "falha número $it") }
+        assertTrue(f.length() < 2_200); assertTrue(j.read().trim().endsWith("falha número 199"))
+        j.clear(); assertEquals("", j.read())
+    }
+
     @Test fun backupVaiEVolta() {
         val m = mapOf("areas.geojson" to "a".toByteArray(), "trajeto.txt" to "1,2".toByteArray())
         val r = Backup.unpack(Backup.pack(m, "1.0")); assertEquals(m.keys, r.keys); assertEquals("1,2", String(r["trajeto.txt"]!!))

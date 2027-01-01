@@ -24,12 +24,13 @@ back() { adb shell input keyevent 4; sleep 2; }
 passeio() {
   p=$1; r=$2; alive || { start; sleep 10; }
   note "$r: Início" "${p}1-inicio"
-  if tap "Planos de voo"; then sleep 4; note "$r: Planos de voo" "${p}2-planos"
-    if tap "Criar voo"; then sleep 9; note "$r: Criar voo" "${p}3-criar"; tap "Cancelar"; sleep 1; back; else echo "- ❌ $r: Criar voo não abriu" >> "$report"; fi
+  if tap "Câmera"; then sleep 8; note "$r: Câmera" "${p}4-camera"; tap "Trocar para a bússola"; sleep 2; tap "Missão"; sleep 3; note "$r: Bússola e missão" "${p}8-bussola"; tap "Menu"; sleep 2; tap "Mapa"; sleep 6; note "$r: Voo no mapa" "${p}5-voo"
+    if tap "Áreas"; then sleep 2; note "$r: Áreas" "${p}9-areas"
+      if tap "Criar mapa"; then sleep 9; note "$r: Criar mapa" "${p}3-criar"; tap "Cancelar"; sleep 1; back; else echo "- ❌ $r: Criar mapa não abriu" >> "$report"; fi
+    else echo "- ❌ $r: Áreas não abriu" >> "$report"; fi
+    if tap "Pontos"; then sleep 2; note "$r: Pontos" "${p}7-pontos"; else echo "- ❌ $r: Pontos não abriu" >> "$report"; fi
     back
-  else echo "- ❌ $r: Planos de voo não abriu" >> "$report"; fi
-  if tap "Câmera"; then sleep 8; note "$r: Câmera" "${p}4-camera"; tap "Trocar para a bússola"; sleep 2; tap "Missão"; sleep 3; note "$r: Bússola e missão" "${p}8-bussola"; tap "Menu"; sleep 2; tap "Mapa"; sleep 6; note "$r: Voo no mapa" "${p}5-voo"; back; else echo "- ❌ $r: Câmera não abriu" >> "$report"; fi
-  if tap "Coletar pontos"; then sleep 4; note "$r: Coletar pontos" "${p}7-pontos"; back; else echo "- ❌ $r: Coletar pontos não abriu" >> "$report"; fi
+  else echo "- ❌ $r: Câmera não abriu" >> "$report"; fi
   if tap "Ajustes"; then sleep 4; note "$r: Ajustes" "${p}6-ajustes"; back; else echo "- ❌ $r: Ajustes não abriu" >> "$report"; fi
 }
 passeio r "Retrato"
@@ -40,4 +41,5 @@ adb shell settings put system user_rotation 0; i=7
 adb shell am force-stop $pkg; sleep 2; start; sleep 12; note "Segunda abertura" "$i-reabertura"
 adb logcat -d -b crash > "$out/falhas.txt"; adb logcat -d | grep -E "AndroidRuntime|dennysmapper|DEBUG  *:" | tail -400 > "$out/registro.txt"
 adb shell run-as $pkg cat files/falha.txt > "$out/falha-app.txt" 2>/dev/null
+adb shell run-as $pkg cat files/diario.txt > "$out/diario.txt" 2>/dev/null
 exit 0

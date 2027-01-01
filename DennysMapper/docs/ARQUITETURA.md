@@ -1,4 +1,4 @@
-# Arquitetura (versão 0.10.0)
+# Arquitetura (versão 0.11.0)
 
 ```
 :app ─┬─ :core:planner ─── :core:geo
@@ -48,7 +48,9 @@ O Mini 3 informa o dono do comando como UNKNOWN mesmo depois de entregá-lo (iss
 | Foco e nitidez das fotos, CSV, comparação, GeoTIFF, exportação em lote | Não iniciado | |
 | Voo automático por Virtual Stick | Voou no Mini 3 na 0.5.2; o giro no fim da linha (0.6.0) só em simulação | `MissionPilot`, `AutoFlight` |
 | Troca de bateria e replanejamento parcial | Pronto, testado só em simulação no computador | `Session`, `SurveyPlanner` |
-| Pontos coletados com o drone | Pronto, falta testar em campo | `Spot`, `PointsScreen` |
+| Pontos coletados com o drone, em pastas | Pastas novas na 0.11.0 | `Spot`, `PointsPanel`, `PointsScreen` |
+| Início do voo arrastando o dedo | Novo na 0.11.0, falta ver no aparelho | `Launch` |
+| Registro de erros | Novo na 0.11.0 | `Journal`, `CrashLog` |
 | Ajustes da câmera e calibração | Pronto, falta testar com o drone | `CameraSettings`, `DjiLink` |
 | Avisos por voz | Pronto, falta ouvir no aparelho | `Announcer`, `Voice` |
 | Botões do controle | Pronto; quais existem no RC-N1 precisa ser visto no aparelho | `ButtonGestures`, `RcPanel` |

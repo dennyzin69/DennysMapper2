@@ -49,7 +49,7 @@ import kotlin.math.abs
 
 /** O que o quadro do canto mostra: a outra vista, a bússola, ou só um ícone. */
 enum class Mini { VIEW, COMPASS, HIDDEN }
-enum class FlyPanel(val title: String) { MISSION("Missão"), CAMERA("Câmera"), MENU("Menu") }
+enum class FlyPanel(val title: String) { MISSION("Missão"), AREAS("Áreas"), POINTS("Pontos"), CAMERA("Câmera"), MENU("Menu") }
 
 /** Texto sobre a imagem: contorno escuro em vez de fundo. */
 @Composable

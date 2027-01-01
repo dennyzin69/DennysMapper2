@@ -75,6 +75,9 @@ data class UiState(
     val returnBattery: Int = 30,
     val phone: PhoneFix? = null,
     val spots: List<Spot> = emptyList(),
+    /** Pasta de pontos aberta no mapa. Nula: nenhuma. */
+    val folder: String? = null,
+    val folders: Set<String> = emptySet(),
     val records: List<FlightRecord> = emptyList(),
     val check: FlightCheck? = null,
     val checking: Boolean = false,
@@ -90,6 +93,8 @@ data class UiState(
 ) {
     val session: Session? get() = sessions[selectedId]
     val done: List<Strip> get() = session?.done.orEmpty()
+    val folderSpots: List<Spot> get() = if (folder == null) emptyList() else spots.filter { it.folder == folder }
+    val allFolders: List<String> get() = (folders + spots.map { it.folder }).distinct().sortedWith(compareBy({ it.isEmpty() }, { it.lowercase() }))
     /** Falhas da última conferência, no formato que o mapa desenha. */
     val gaps: CoverageReport? get() = check?.takeIf { it.gaps.isNotEmpty() }?.let { CoverageReport(emptyList(), it.seen, it.seen, 0.0, it.gapsHa, it.gaps, 0.0) }
 
@@ -100,6 +105,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val _state = MutableStateFlow(UiState())
     val state = _state.asStateFlow()
     val drone: DroneLink = (app as App).drone
+    val journal: Journal = (app as App).journal
     private val prefs = app.getSharedPreferences("ajustes", Context.MODE_PRIVATE)
     private val areasFile = SafeFile(File(app.filesDir, "areas.geojson"))
     private val missionsFile = SafeFile(File(app.filesDir, "missoes.geojson"))
@@ -121,6 +127,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // Tudo o que as rotinas do init usam precisa ser declarado antes dele.
     private var savedRevision = 0
     private var trackSaved = 0
+    private var linkState = ""
     private val recent = ArrayDeque<Fix>()
     private val recordsFile = SafeFile(File(app.filesDir, "voos.geojson"))
     private var recordsLoaded = false
@@ -131,7 +138,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         _state.update {
-            it.copy(maxHeight = prefs.getFloat("altura", 120f).toDouble(), maxDistance = prefs.getFloat("distancia", 500f).toDouble(), customTiles = prefs.getString("mapa", "").orEmpty(), landscape = prefs.getBoolean("horizontal", false), returnBattery = prefs.getInt("bateria_retorno", 30), voice = prefs.getBoolean("voz", true), rc = loadRc(), form = Form(drone = DroneModel.entries.firstOrNull { it.name == prefs.getString("drone", null) } ?: DroneModel.MINI_3), volumes = Sound.entries.associateWith { k -> prefs.getInt("som_${k.name}", k.initial) })
+            it.copy(maxHeight = prefs.getFloat("altura", 120f).toDouble(), maxDistance = prefs.getFloat("distancia", 500f).toDouble(), customTiles = prefs.getString("mapa", "").orEmpty(), folders = prefs.getStringSet("pastas", null).orEmpty().toSet(), landscape = prefs.getBoolean("horizontal", false), returnBattery = prefs.getInt("bateria_retorno", 30), voice = prefs.getBoolean("voz", true), rc = loadRc(), form = Form(drone = DroneModel.entries.firstOrNull { it.name == prefs.getString("drone", null) } ?: DroneModel.MINI_3), volumes = Sound.entries.associateWith { k -> prefs.getInt("som_${k.name}", k.initial) })
         }
         viewModelScope.launch {
             val r = withContext(Dispatchers.IO) {
@@ -170,7 +177,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { while (isActive) { checkSafety(); delay(1000) } }
     }
 
-    fun say(text: String?) = _state.update { it.copy(message = text) }
+    fun say(text: String?) { if (text != null) journal.add("Aviso", text); _state.update { it.copy(message = text) } }
 
     private fun persist() {
         if (!loaded) return
@@ -196,7 +203,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (id == _state.value.selectedId && _state.value.plan != null && auto.status.phase.active) return
         if (locked()) return
         stopGuide(); auto.reset()
-        _state.update { it.copy(selectedId = id, plan = null, planError = null, coverage = null, check = null, form = it.sessions[id]?.form ?: it.form) }
+        _state.update { it.copy(selectedId = id, folder = if (id != null) null else it.folder, plan = null, planError = null, coverage = null, check = null, form = it.sessions[id]?.form ?: it.form) }
         replan()
     }
     fun startDrawing() = _state.update { it.copy(editor = PolygonEditor(), editingId = null) }
@@ -363,6 +370,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun clearTrack() { _state.update { it.copy(track = emptyList()) }; saveTrack() }
 
     private fun onDrone(d: DroneState) {
+        val link = "controle=${d.controllerConnected} drone=${d.aircraftConnected} modelo=${d.aircraftModel ?: "-"} câmera=${d.cameraConnected} sdk=${d.sdk} ${d.sdkMessage.orEmpty()}"
+        if (link != linkState) { linkState = link; journal.add("Conexão", link) }
         val p = position(d)
         // Os parâmetros seguem o drone ligado. Missão começada mantém o drone com que começou.
         DroneModel.of(d.aircraftModel)?.let { m ->
@@ -463,6 +472,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         try { auto.tick(SystemClock.elapsedRealtime(), limits(s)) } catch (e: Exception) { auto.pause("Erro no voo automático: ${e.message}") }
         val now = auto.status
         if (now == s.auto) return
+        if (now.phase != s.auto.phase || now.message != s.auto.message) journal.add("Missão", "${now.phase.name} ${now.step} fotos=${now.photos}/${now.total} recusadas=${now.photoFailures} ${now.message.orEmpty()}")
         val base = flying
         if (base != null && now.revision != savedRevision) {
             savedRevision = now.revision
@@ -526,6 +536,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun output(uri: Uri, write: (java.io.OutputStream) -> Unit) = (getApplication<Application>().contentResolver.openOutputStream(uri, "wt") ?: error("Destino indisponível")).use(write)
+
+    fun saveJournal(uri: Uri) = viewModelScope.launch {
+        val e = withContext(Dispatchers.IO) { runCatching { output(uri) { it.write(journal.read().toByteArray()) } } }.exceptionOrNull()
+        say(if (e == null) "Registro salvo" else "O registro não foi salvo: ${e.message}")
+    }
 
     // ---------- Cópia de segurança ----------
 
@@ -650,8 +665,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val problem = spotProblem(d) ?: if ((d.horizontalSpeed ?: 0.0) > 0.5) "Pare o drone sobre o local e tente de novo" else null
             if (problem != null) { _state.update { it.copy(collecting = false) }; say(problem); return@launch }
             val f = steadyFix(recent.toList(), Fix(SystemClock.elapsedRealtime(), d.lat!!, d.lon!!, d.heightM))
-            val spot = Spot(nextSpotName(), GeoPoint(f.lat, f.lon), f.heightM, d.satellites, System.currentTimeMillis())
-            _state.update { it.copy(collecting = false, spots = it.spots + spot) }
+            // Sem pasta aberta (pelo botão do controle), o ponto não se mistura com os de nenhuma fazenda.
+            val folder = _state.value.folder.orEmpty()
+            val spot = Spot(nextSpotName(_state.value.spots.filter { it.folder == folder }), GeoPoint(f.lat, f.lon), f.heightM, d.satellites, System.currentTimeMillis(), folder = folder)
+            _state.update { it.copy(collecting = false, folder = folder, spots = it.spots + spot) }
             voice.speak("${spot.name} coletado", false, volume(Sound.POINT))
             saveSpots()
         }
@@ -663,10 +680,35 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         else -> null
     }
 
-    private fun nextSpotName() = "Ponto ${(_state.value.spots.mapNotNull { it.name.removePrefix("Ponto ").toIntOrNull() }.maxOrNull() ?: 0) + 1}"
     fun renameSpot(id: String, name: String) { if (name.isNotBlank()) { _state.update { s -> s.copy(spots = s.spots.map { if (it.id == id) it.copy(name = name.trim()) else it }) }; saveSpots() } }
     fun deleteSpot(id: String) { _state.update { s -> s.copy(spots = s.spots.filter { it.id != id }) }; saveSpots() }
-    fun clearSpots() { _state.update { it.copy(spots = emptyList()) }; saveSpots() }
+    /** Apaga só os pontos da pasta aberta. */
+    fun clearSpots() { _state.update { s -> s.copy(spots = s.spots.filter { it.folder != s.folder }) }; saveSpots() }
+
+    /** Pontos e mapa não aparecem juntos: abrir uma pasta tira o talhão da tela. */
+    fun openFolder(name: String?) {
+        if (name != null) { if (locked()) return; select(null) }
+        _state.update { it.copy(folder = name) }
+    }
+
+    fun createFolder(name: String) {
+        if (locked()) return
+        setFolders(_state.value.folders + name); openFolder(name)
+    }
+
+    fun renameFolder(name: String) {
+        val old = _state.value.folder ?: return
+        if (name in _state.value.allFolders) return say("Já existe uma pasta com esse nome")
+        _state.update { s -> s.copy(folder = name, spots = s.spots.map { if (it.folder == old) it.copy(folder = name) else it }) }
+        setFolders(_state.value.folders - old + name); saveSpots()
+    }
+
+    fun deleteFolder() {
+        val old = _state.value.folder ?: return
+        clearSpots(); _state.update { it.copy(folder = null) }; setFolders(_state.value.folders - old)
+    }
+
+    private fun setFolders(f: Set<String>) { _state.update { it.copy(folders = f) }; prefs.edit().putStringSet("pastas", f).apply() }
 
     private fun saveSpots() {
         viewModelScope.launch {
@@ -680,16 +722,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Transforma os pontos num talhão. Devolve true se deu certo. */
     fun spotsToArea(): Boolean {
         if (locked()) return false
-        val polygon = try { spotsPolygon(_state.value.spots) } catch (e: IllegalArgumentException) { say("${e.message}. Os pontos são ligados na ordem da coleta"); return false }
+        val polygon = try { spotsPolygon(_state.value.folderSpots) } catch (e: IllegalArgumentException) { say("${e.message}. Os pontos são ligados na ordem da coleta"); return false }
         val n = _state.value.areas.size
-        val area = Area("Área ${n + 1}", polygon, color = AREA_COLORS[n % AREA_COLORS.size])
+        val area = Area(_state.value.folder?.ifBlank { null } ?: "Área ${n + 1}", polygon, color = AREA_COLORS[n % AREA_COLORS.size])
         _state.update { it.copy(areas = it.areas + area) }
         select(area.id); persist()
         return true
     }
 
     fun exportSpots(uri: Uri, format: GisFormat, polygon: Boolean) {
-        val spots = _state.value.spots
+        val spots = _state.value.folderSpots
         viewModelScope.launch {
             val r = runCatching {
                 withContext(Dispatchers.IO) {

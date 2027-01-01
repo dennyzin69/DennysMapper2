@@ -78,6 +78,7 @@ fun SettingsScreen(vm: AppViewModel, s: UiState, d: DroneState) = ScrollScreen {
             androidx.compose.material3.Switch(checked = s.landscape, onCheckedChange = vm::setLandscape)
         }
     }
+    JournalPanel(vm)
     Text("SkyMap ${BuildConfig.VERSION_NAME} · compilação ${BuildConfig.VERSION_CODE}", color = Soft)
     Text("Mapas não mostram zonas de restrição aérea. Consulte o DECEA antes de voar.", color = Amber)
 }

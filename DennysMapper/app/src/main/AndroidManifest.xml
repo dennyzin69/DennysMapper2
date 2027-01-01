@@ -20,8 +20,9 @@
         android:name=".App"
         android:allowBackup="true"
         android:extractNativeLibs="true"
-        android:icon="@mipmap/dennys_launcher"
-        android:label="SkyMap"
+        android:icon="@mipmap/dennys_skymap"
+        android:roundIcon="@mipmap/dennys_skymap"
+        android:label="${APP_LABEL}"
         android:requestLegacyExternalStorage="true"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
@@ -34,7 +35,7 @@
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|density"
             android:exported="true"
-            android:label="SkyMap"
+            android:label="${APP_LABEL}"
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>

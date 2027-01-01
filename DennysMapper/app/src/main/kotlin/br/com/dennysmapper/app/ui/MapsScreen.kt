@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import br.com.dennysmapper.app.*
+import br.com.dennysmapper.drone.DroneState
 import br.com.dennysmapper.geo.GeoPoint
 import br.com.dennysmapper.geo.Measure
 import br.com.dennysmapper.gis.GisFormat
@@ -28,7 +29,7 @@ private const val FLIGHT = "Linha do voo"
 private enum class Sheet { NONE, AREA, OFFLINE, EXPORT }
 
 @Composable
-fun MapsScreen(vm: AppViewModel, s: UiState, toMissions: () -> Unit) {
+fun MapsScreen(vm: AppViewModel, s: UiState, d: DroneState, toMissions: () -> Unit) {
     val handle = remember { MapHandle() }
     var base by rememberSaveable { mutableStateOf(BaseMap.HYBRID) }
     var sheet by rememberSaveable { mutableStateOf(Sheet.NONE) }
@@ -80,7 +81,7 @@ fun MapsScreen(vm: AppViewModel, s: UiState, toMissions: () -> Unit) {
     }
 
     PanelLayout(main = {
-        MapCanvas(handle, base, s.customTiles, s.areas, s.selectedId, null, Modifier.fillMaxSize(), editor = editor, editingId = s.editingId, picked = picked, track = s.track, draw = actions, phone = s.phone,
+        MapCanvas(handle, base, s.customTiles, if (s.area == null && editor == null) s.areas else listOfNotNull(s.area), s.selectedId, null, Modifier.fillMaxSize(), drone = d, editor = editor, editingId = s.editingId, picked = picked, track = s.track, draw = actions, phone = s.phone,
             onTap = { p -> vm.select(s.areas.lastOrNull { contains(it.polygon.outer, p) }?.id) })
         MapButtons(vm, s, base, { base = it }, listOf("Controle" to s.phone?.point, "Talhão" to s.area?.polygon?.outer?.firstOrNull(), FLIGHT to s.track.lastOrNull()), Modifier.align(Alignment.TopEnd).padding(8.dp)) { label, p -> handle.fit(if (label == FLIGHT) s.track else listOf(p)) }
     }) {

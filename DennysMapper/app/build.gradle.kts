@@ -1,3 +1,5 @@
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import java.util.Properties
 
 plugins {
@@ -23,7 +25,10 @@ android {
         targetSdk = 35
         // Cada compilação no GitHub recebe um número maior, para o Android aceitar a atualização por cima.
         versionCode = 100 + (System.getenv("BUILD_NUMBER")?.toIntOrNull() ?: 0)
-        versionName = "0.10.0"
+        versionName = "0.11.0"
+        // A versão aparece junto do nome, embaixo do ícone.
+        manifestPlaceholders["APP_LABEL"] = "SkyMap $versionName"
+        buildConfigField("String", "BUILD_DATE", "\"${LocalDate.now().format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))}\"")
 
         // App Key da DJI: criada em developer.dji.com para o pacote br.com.dennysmapper.
         // Fica fora do código, na variável de ambiente (ou segredo do GitHub) DJI_APP_KEY.
