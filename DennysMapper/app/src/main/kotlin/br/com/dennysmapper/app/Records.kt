@@ -95,7 +95,7 @@ object RecordCodec {
 object Backup {
     private const val MARK = "skymap.txt"
     private const val MAX = 200_000_000
-    val NAMES = setOf("areas.geojson", "missoes.geojson", "andamento.geojson", "pontos.geojson", "trajeto.txt", "voos.geojson")
+    val NAMES = setOf("areas.geojson", "missoes.geojson", "andamento.geojson", "pontos.geojson", "trajeto.txt", "voos.geojson", "clientes.txt")
 
     fun pack(files: Map<String, ByteArray>, version: String): ByteArray {
         val out = ByteArrayOutputStream()

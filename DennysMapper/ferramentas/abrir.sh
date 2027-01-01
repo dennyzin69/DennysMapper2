@@ -24,20 +24,18 @@ back() { adb shell input keyevent 4; sleep 2; }
 passeio() {
   p=$1; r=$2; alive || { start; sleep 10; }
   note "$r: Início" "${p}1-inicio"
-  if tap "Câmera"; then sleep 8; note "$r: Câmera" "${p}4-camera"; tap "Trocar para a bússola"; sleep 2; tap "Missão"; sleep 3; note "$r: Bússola e missão" "${p}8-bussola"; tap "Menu"; sleep 2; tap "Mapa"; sleep 6; note "$r: Voo no mapa" "${p}5-voo"
+  if tap "Câmera"; then sleep 8; note "$r: Câmera" "${p}4-camera"; tap "Trocar para a bússola"; sleep 2; tap "Missão"; sleep 3; note "$r: Bússola e missão" "${p}8-bussola"; tap "Modo de visualização"; sleep 2; tap "Mapa"; sleep 6; note "$r: Voo no mapa" "${p}5-voo"
     if tap "Áreas"; then sleep 2; note "$r: Áreas" "${p}9-areas"
       if tap "Criar mapa"; then sleep 9; note "$r: Criar mapa" "${p}3-criar"; tap "Cancelar"; sleep 1; back; else echo "- ❌ $r: Criar mapa não abriu" >> "$report"; fi
     else echo "- ❌ $r: Áreas não abriu" >> "$report"; fi
     if tap "Pontos"; then sleep 2; note "$r: Pontos" "${p}7-pontos"; else echo "- ❌ $r: Pontos não abriu" >> "$report"; fi
     back
   else echo "- ❌ $r: Câmera não abriu" >> "$report"; fi
+  if tap "Clientes"; then sleep 3; note "$r: Clientes" "${p}10-clientes"; tap "Novo cliente"; sleep 3; note "$r: Novo cliente" "${p}11-cliente"; back; back; else echo "- ❌ $r: Clientes não abriu" >> "$report"; fi
   if tap "Ajustes"; then sleep 4; note "$r: Ajustes" "${p}6-ajustes"; back; else echo "- ❌ $r: Ajustes não abriu" >> "$report"; fi
 }
-passeio r "Retrato"
-# As mesmas telas na horizontal, como o celular fica no controle.
-adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation 1; sleep 5
-passeio h "Horizontal"
-adb shell settings put system user_rotation 0; i=7
+# O app só trabalha na horizontal.
+passeio h "Horizontal"; i=7
 adb shell am force-stop $pkg; sleep 2; start; sleep 12; note "Segunda abertura" "$i-reabertura"
 adb logcat -d -b crash > "$out/falhas.txt"; adb logcat -d | grep -E "AndroidRuntime|dennysmapper|DEBUG  *:" | tail -400 > "$out/registro.txt"
 adb shell run-as $pkg cat files/falha.txt > "$out/falha-app.txt" 2>/dev/null

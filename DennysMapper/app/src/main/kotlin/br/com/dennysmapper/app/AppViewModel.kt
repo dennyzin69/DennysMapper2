@@ -65,7 +65,6 @@ data class UiState(
     val maxHeight: Double = 120.0,
     val maxDistance: Double = 500.0,
     val customTiles: String = "",
-    val landscape: Boolean = false,
     val message: String? = null,
     val auto: AutoStatus = AutoStatus(),
     /** Missões começadas, pela área. */
@@ -75,6 +74,14 @@ data class UiState(
     val returnBattery: Int = 30,
     val phone: PhoneFix? = null,
     val spots: List<Spot> = emptyList(),
+    val clients: List<Client> = emptyList(),
+    /** Dono da área que está sendo desenhada, quando o desenho começou no cadastro: cliente e propriedade. */
+    val owner: Pair<String, String>? = null,
+    val dial: DialStyle = DialStyle.HORIZON,
+    /** Segundos das partes já gravadas, quando a gravação foi pausada. */
+    val recBase: Int = 0,
+    val recPaused: Boolean = false,
+    val recStart: Long = 0L,
     /** Pasta de pontos aberta no mapa. Nula: nenhuma. */
     val folder: String? = null,
     val folders: Set<String> = emptySet(),
@@ -93,6 +100,7 @@ data class UiState(
 ) {
     val session: Session? get() = sessions[selectedId]
     val done: List<Strip> get() = session?.done.orEmpty()
+    val everyClient: List<Client> get() = allClients(clients, areas)
     val folderSpots: List<Spot> get() = if (folder == null) emptyList() else spots.filter { it.folder == folder }
     val allFolders: List<String> get() = (folders + spots.map { it.folder }).distinct().sortedWith(compareBy({ it.isEmpty() }, { it.lowercase() }))
     /** Falhas da última conferência, no formato que o mapa desenha. */
@@ -128,6 +136,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var savedRevision = 0
     private var trackSaved = 0
     private var linkState = ""
+    private val clientsFile = SafeFile(File(app.filesDir, "clientes.txt"))
+    private var clientsLoaded = false
+    private var wasRecording = false
+    private var lastRecord = 0
+    @Volatile private var pausing = false
     private val recent = ArrayDeque<Fix>()
     private val recordsFile = SafeFile(File(app.filesDir, "voos.geojson"))
     private var recordsLoaded = false
@@ -138,7 +151,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         _state.update {
-            it.copy(maxHeight = prefs.getFloat("altura", 120f).toDouble(), maxDistance = prefs.getFloat("distancia", 500f).toDouble(), customTiles = prefs.getString("mapa", "").orEmpty(), folders = prefs.getStringSet("pastas", null).orEmpty().toSet(), landscape = prefs.getBoolean("horizontal", false), returnBattery = prefs.getInt("bateria_retorno", 30), voice = prefs.getBoolean("voz", true), rc = loadRc(), form = Form(drone = DroneModel.entries.firstOrNull { it.name == prefs.getString("drone", null) } ?: DroneModel.MINI_3), volumes = Sound.entries.associateWith { k -> prefs.getInt("som_${k.name}", k.initial) })
+            it.copy(maxHeight = prefs.getFloat("altura", 120f).toDouble(), maxDistance = prefs.getFloat("distancia", 500f).toDouble(), customTiles = prefs.getString("mapa", "").orEmpty(), dial = DialStyle.entries.firstOrNull { it.name == prefs.getString("bussola", null) } ?: DialStyle.HORIZON, folders = prefs.getStringSet("pastas", null).orEmpty().toSet(), returnBattery = prefs.getInt("bateria_retorno", 30), voice = prefs.getBoolean("voz", true), rc = loadRc(), form = Form(drone = DroneModel.entries.firstOrNull { it.name == prefs.getString("drone", null) } ?: DroneModel.MINI_3), volumes = Sound.entries.associateWith { k -> prefs.getInt("som_${k.name}", k.initial) })
         }
         viewModelScope.launch {
             val r = withContext(Dispatchers.IO) {
@@ -159,6 +172,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             withContext(Dispatchers.IO) { runCatching { trackFile.read()?.let(::decodeTrack).orEmpty() } }
                 .onSuccess { l -> trackLoaded = true; _state.update { it.copy(track = (l + it.track).takeLast(TRACK_MAX)) } }.onFailure { e -> say("Não foi possível ler a linha do voo: ${e.message}") }
+        }
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { runCatching { clientsFile.read()?.let(ClientCodec::decode).orEmpty() } }
+                .onSuccess { l -> clientsLoaded = true; _state.update { s -> s.copy(clients = l.filter { o -> s.clients.none { it.name == o.name } } + s.clients) } }.onFailure { e -> say("Não foi possível ler os clientes: ${e.message}. Nada será sobrescrito.") }
         }
         viewModelScope.launch {
             withContext(Dispatchers.IO) { runCatching { recordsFile.read()?.let(RecordCodec::decode).orEmpty() } }
@@ -206,10 +223,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(selectedId = id, folder = if (id != null) null else it.folder, plan = null, planError = null, coverage = null, check = null, form = it.sessions[id]?.form ?: it.form) }
         replan()
     }
-    fun startDrawing() = _state.update { it.copy(editor = PolygonEditor(), editingId = null) }
+    fun startDrawing() = _state.update { it.copy(editor = PolygonEditor(), editingId = null, owner = null) }
     fun editSelected() = _state.update { s -> s.area?.let { s.copy(editor = PolygonEditor.of(it.polygon), editingId = it.id) } ?: s }
     fun edit(change: PolygonEditor.() -> PolygonEditor) = _state.update { s -> s.copy(editor = s.editor?.change()) }
-    fun cancelDrawing() = _state.update { it.copy(editor = null, editingId = null) }
+    fun cancelDrawing() = _state.update { it.copy(editor = null, editingId = null, owner = null) }
 
     /** Devolve true se a área foi salva. */
     fun finishDrawing(): Boolean {
@@ -217,8 +234,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val s = _state.value
         val polygon = try { s.editor?.toPolygon() ?: return false } catch (e: IllegalArgumentException) { say(e.message); return false }
         val old = s.areas.firstOrNull { it.id == s.editingId }
-        val area = old?.copy(polygon = polygon) ?: Area("Área ${s.areas.size + 1}", polygon, color = AREA_COLORS[s.areas.size % AREA_COLORS.size])
-        _state.update { it.copy(areas = if (old == null) it.areas + area else it.areas.map { a -> if (a.id == area.id) area else a }, editor = null, editingId = null) }
+        val area = old?.copy(polygon = polygon) ?: Area("Área ${s.areas.size + 1}", polygon, s.owner?.first.orEmpty(), s.owner?.second.orEmpty(), AREA_COLORS[s.areas.size % AREA_COLORS.size])
+        _state.update { it.copy(areas = if (old == null) it.areas + area else it.areas.map { a -> if (a.id == area.id) area else a }, editor = null, editingId = null, owner = null) }
         select(area.id)
         persist()
         return true
@@ -371,6 +388,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun onDrone(d: DroneState) {
         val link = "controle=${d.controllerConnected} drone=${d.aircraftConnected} modelo=${d.aircraftModel ?: "-"} câmera=${d.cameraConnected} sdk=${d.sdk} ${d.sdkMessage.orEmpty()}"
+        trackRecording(d)
         if (link != linkState) { linkState = link; journal.add("Conexão", link) }
         val p = position(d)
         // Os parâmetros seguem o drone ligado. Missão começada mantém o drone com que começou.
@@ -549,7 +567,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val e = withContext(Dispatchers.IO) {
             runCatching {
                 val files = mapOf("areas.geojson" to Codec.encodeAreas(s.areas), "missoes.geojson" to Codec.encodeMissions(s.missions), "andamento.geojson" to Codec.encodeSessions(s.sessions.values),
-                    "pontos.geojson" to Codec.encodeSpots(s.spots), "trajeto.txt" to encodeTrack(s.track), "voos.geojson" to RecordCodec.encode(s.records))
+                    "pontos.geojson" to Codec.encodeSpots(s.spots), "trajeto.txt" to encodeTrack(s.track), "voos.geojson" to RecordCodec.encode(s.records), "clientes.txt" to ClientCodec.encode(s.clients))
                 output(uri) { it.write(Backup.pack(files, BuildConfig.VERSION_NAME)) }
             }
         }.exceptionOrNull()
@@ -559,18 +577,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Lê tudo antes de mexer em qualquer coisa e só acrescenta o que falta. */
     fun restoreBackup(uri: Uri) {
         if (locked()) return
-        if (!loaded || !recordsLoaded || !trackLoaded) return say("Os dados do app ainda estão abrindo. Tente de novo")
+        if (!loaded || !recordsLoaded || !trackLoaded || !clientsLoaded) return say("Os dados do app ainda estão abrindo. Tente de novo")
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
                 runCatching {
                     val f = Backup.unpack(getApplication<Application>().contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("Não foi possível abrir o arquivo"))
                     fun <T> read(name: String, decode: (ByteArray) -> List<T>) = f[name]?.let(decode).orEmpty()
                     val areas = read("areas.geojson", Codec::decodeAreas); val missions = read("missoes.geojson", Codec::decodeMissions); val sessions = read("andamento.geojson", Codec::decodeSessions)
-                    val spots = read("pontos.geojson", Codec::decodeSpots); val track = read("trajeto.txt", ::decodeTrack); val records = read("voos.geojson", RecordCodec::decode)
+                    val spots = read("pontos.geojson", Codec::decodeSpots); val track = read("trajeto.txt", ::decodeTrack); val records = read("voos.geojson", RecordCodec::decode); val clients = read("clientes.txt", ClientCodec::decode)
                     val merge: (UiState) -> UiState = { s ->
                         s.copy(
                             areas = s.areas + areas.filter { a -> s.areas.none { it.id == a.id } }, missions = s.missions + missions.filter { m -> s.missions.none { it.id == m.id } },
                             sessions = sessions.associateBy { it.area.id } + s.sessions, spots = s.spots + spots.filter { p -> s.spots.none { it.id == p.id } },
+                            clients = s.clients + clients.filter { c -> s.clients.none { it.name == c.name } },
                             track = s.track.ifEmpty { track }, records = (records.filter { r -> s.records.none { it.id == r.id } } + s.records).takeLast(RecordCodec.KEEP),
                         )
                     }
@@ -579,7 +598,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }.onSuccess { merge ->
                 val before = _state.value.areas.size
                 _state.update(merge)
-                persist(); saveSessions(); saveSpots(); saveTrack(); saveRecords()
+                persist(); saveSessions(); saveSpots(); saveTrack(); saveRecords(); saveClients()
                 say("Backup restaurado: ${_state.value.areas.size - before} talhões acrescentados")
             }.onFailure { say("O backup não foi restaurado: ${it.message}") }
         }
@@ -648,7 +667,109 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun toggleRecording() { val on = !drone.state.value.recording; command(if (on) "Gravando" else "Gravação encerrada") { setRecording(on, it) } }
+    /** Com a gravação pausada, o botão encerra de vez; continuar é em [resumeRecording]. */
+    fun toggleRecording() {
+        if (_state.value.recPaused) { _state.update { it.copy(recPaused = false, recBase = 0) }; return say("Gravação encerrada") }
+        val on = !drone.state.value.recording
+        command(if (on) "Gravando" else "Gravação encerrada") { setRecording(on, it) }
+    }
+
+    /** O drone não pausa vídeo: o arquivo atual é fechado, e continuar começa outro. */
+    fun pauseRecording() {
+        if (!drone.state.value.recording) return
+        pausing = true
+        command("Gravação pausada. Ao continuar, começa um novo arquivo") { done -> setRecording(false) { e -> if (e != null) pausing = false; done(e) } }
+    }
+
+    fun resumeRecording() { if (_state.value.recPaused) command("Gravando de novo") { setRecording(true, it) } }
+
+    private fun trackRecording(d: DroneState) {
+        val now = SystemClock.elapsedRealtime()
+        if (!d.aircraftConnected) { if (wasRecording || _state.value.recPaused) _state.update { it.copy(recPaused = false, recBase = 0) }; wasRecording = false; pausing = false; return }
+        if (d.recording) {
+            if (!wasRecording) { lastRecord = 0; _state.update { it.copy(recStart = now, recBase = if (it.recPaused) it.recBase else 0, recPaused = false) } }
+            lastRecord = maxOf(d.recordSeconds ?: 0, ((now - _state.value.recStart) / 1000).toInt())
+        } else if (wasRecording) {
+            val pause = pausing
+            pausing = false
+            _state.update { it.copy(recPaused = pause, recBase = if (pause) it.recBase + lastRecord else 0) }
+        }
+        wasRecording = d.recording
+    }
+
+    // ---------- Pouso ----------
+
+    /** Pousa onde o drone está. Com a missão no ar, primeiro devolve o comando. */
+    fun land() = viewModelScope.launch {
+        if (auto.status.phase.active) { auto.pause("Missão pausada para pousar"); delay(1500) }
+        command("Pousando") { startLanding(it) }
+    }
+
+    fun confirmLanding() = command("Pouso confirmado") { confirmLanding(it) }
+
+    /** Interrompe a missão, o retorno ou o pouso. O drone fica parado no ar. */
+    fun holdHere() {
+        val d = drone.state.value
+        when {
+            auto.status.phase.active -> auto.pause("Missão pausada")
+            d.landing -> command("Pouso interrompido. O drone está parado no ar") { stopLanding(it) }
+            else -> command("Retorno interrompido. O drone está parado no ar") { stopReturnHome(it) }
+        }
+    }
+
+    // ---------- Aparência ----------
+
+    fun setDial(style: DialStyle) { prefs.edit().putString("bussola", style.name).apply(); _state.update { it.copy(dial = style) } }
+
+    // ---------- Clientes ----------
+
+    private fun saveClients() {
+        if (!clientsLoaded) return
+        viewModelScope.launch {
+            saving.withLock {
+                val list = _state.value.clients
+                withContext(Dispatchers.IO) { runCatching { clientsFile.write(ClientCodec.encode(list)) } }.onFailure { say("Falha ao salvar os clientes: ${it.message}") }
+            }
+        }
+    }
+
+    private fun putClient(c: Client) { _state.update { s -> s.copy(clients = s.clients.filter { it.name != c.name } + c) }; saveClients() }
+
+    /** [old] é o nome anterior, ou nulo para um cliente novo. Mudar o nome acompanha áreas, missões e voos. */
+    fun saveClient(old: String?, c: Client): Boolean {
+        val s = _state.value
+        if (c.name.isBlank()) { say("Informe o nome do cliente"); return false }
+        if (c.name != old && s.everyClient.any { it.name.equals(c.name, ignoreCase = true) && it.name != old }) { say("Já existe um cliente com esse nome"); return false }
+        if (old != null && old != c.name) {
+            fun Area.moved() = if (client == old) copy(client = c.name) else this
+            _state.update { x -> x.copy(clients = x.clients.filter { it.name != old }, areas = x.areas.map { it.moved() }, missions = x.missions.map { it.copy(area = it.area.moved()) }, records = x.records.map { it.copy(area = it.area.moved()) }, sessions = x.sessions.mapValues { (_, v) -> v.copy(area = v.area.moved()) }) }
+            persist(); saveRecords(); saveSessions()
+        }
+        putClient(c)
+        return true
+    }
+
+    /** Tira o cadastro. As áreas continuam, em "Sem cliente". */
+    fun deleteClient(name: String) {
+        _state.update { s -> s.copy(clients = s.clients.filter { it.name != name }, areas = s.areas.map { if (it.client == name) it.copy(client = "") else it }) }
+        saveClients(); persist()
+    }
+
+    fun addFarm(client: Client, farm: String) { if (farm.isNotBlank() && farm !in client.farms) putClient(client.copy(farms = client.farms + farm)) }
+
+    /** Uma pasta pertence a um cliente só. */
+    fun linkFolder(client: Client, folder: String, on: Boolean) {
+        _state.update { s -> s.copy(clients = s.clients.map { it.copy(folders = it.folders - folder) }) }
+        putClient((_state.value.clients.firstOrNull { it.name == client.name } ?: client).let { if (on) it.copy(folders = it.folders + folder) else it })
+    }
+
+    /** Começa a desenhar uma área já com dono. */
+    fun drawFor(client: String, farm: String) {
+        if (locked()) return
+        if (_state.value.editor != null) return say("Termine ou cancele o desenho que está aberto")
+        select(null); startDrawing()
+        _state.update { it.copy(owner = client to farm) }
+    }
     fun setVideoMode(on: Boolean) { if (drone.state.value.recording) say("Pare a gravação antes de trocar") else command(if (on) "Modo vídeo" else "Modo foto") { setVideoMode(on, it) } }
 
     // ---------- Pontos coletados ----------
@@ -701,11 +822,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (name in _state.value.allFolders) return say("Já existe uma pasta com esse nome")
         _state.update { s -> s.copy(folder = name, spots = s.spots.map { if (it.folder == old) it.copy(folder = name) else it }) }
         setFolders(_state.value.folders - old + name); saveSpots()
+        if (_state.value.clients.any { old in it.folders }) { _state.update { s -> s.copy(clients = s.clients.map { c -> c.copy(folders = c.folders.map { if (it == old) name else it }) }) }; saveClients() }
     }
 
     fun deleteFolder() {
         val old = _state.value.folder ?: return
-        clearSpots(); _state.update { it.copy(folder = null) }; setFolders(_state.value.folders - old)
+        clearSpots(); _state.update { it.copy(folder = null, clients = it.clients.map { c -> c.copy(folders = c.folders - old) }) }; setFolders(_state.value.folders - old); saveClients()
     }
 
     private fun setFolders(f: Set<String>) { _state.update { it.copy(folders = f) }; prefs.edit().putStringSet("pastas", f).apply() }
@@ -771,7 +893,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(maxHeight = height, maxDistance = distance, returnBattery = returnBattery, message = "Limites salvos") }
     }
 
-    fun setLandscape(on: Boolean) { prefs.edit().putBoolean("horizontal", on).apply(); _state.update { it.copy(landscape = on) } }
 
     /** Devolve true se a fonte foi aceita. */
     fun setTiles(url: String): Boolean {

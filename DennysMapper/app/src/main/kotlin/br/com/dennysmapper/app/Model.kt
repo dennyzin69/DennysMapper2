@@ -197,6 +197,15 @@ class SafeFile(private val file: File) {
     }
 }
 
+/** Modelos de bússola que o usuário pode escolher. */
+enum class DialStyle(val label: String) { RING("Anel limpo"), RADAR("Radar"), HORIZON("Horizonte"), OPEN("Aberta") }
+
+/** Alcance do radar: o menor valor redondo que deixa a base dentro dele. */
+fun radarRange(distanceM: Double) = listOf(25, 50, 100, 200, 300, 500, 1000, 2000, 5000).firstOrNull { distanceM <= it } ?: 10_000
+
+/** Segundos como 2:05 ou 1:02:05. */
+fun clock(s: Int) = if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%02d:%02d".format(s / 60, s % 60)
+
 /** Trajeto do voo em texto, um ponto por linha. Linha estragada é ignorada. */
 fun encodeTrack(track: List<GeoPoint>) = track.joinToString("\n") { "${it.lat},${it.lon}" }.toByteArray()
 fun decodeTrack(bytes: ByteArray): List<GeoPoint> = String(bytes).lines().mapNotNull { l ->

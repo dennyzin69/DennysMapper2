@@ -37,6 +37,7 @@
             android:exported="true"
             android:label="${APP_LABEL}"
             android:launchMode="singleTask"
+            android:screenOrientation="sensorLandscape"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

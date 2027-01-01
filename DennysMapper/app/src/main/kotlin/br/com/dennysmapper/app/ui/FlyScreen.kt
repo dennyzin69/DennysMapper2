@@ -42,7 +42,10 @@ fun FlyScreen(vm: AppViewModel, s: UiState, d: DroneState, startOnCamera: Boolea
     var panel by rememberSaveable { mutableStateOf<FlyPanel?>(null) }
     // Iniciar o voo tem dois passos: confirmar no aviso e arrastar o dedo.
     var launch by remember { mutableStateOf(0) }
-    var askReturn by remember { mutableStateOf(false) }
+    var base1 by remember { mutableStateOf(false) }
+    var ask by remember { mutableStateOf<Ask?>(null) }
+    var picking by remember { mutableStateOf(false) }
+    LaunchedEffect(picking) { if (picking) { kotlinx.coroutines.delay(6_000); picking = false } }
     val handle = remember { MapHandle() }
     val route = remember(s.plan) { s.plan?.route().orEmpty() }
     val here = if (d.lat != null && d.lon != null) GeoPoint(d.lat!!, d.lon!!) else null
@@ -92,7 +95,7 @@ fun FlyScreen(vm: AppViewModel, s: UiState, d: DroneState, startOnCamera: Boolea
 
     val video = d.videoMode == true || d.recording
     val main: @Composable BoxScope.(Boolean) -> Unit = { wide ->
-        FlightViews(mode, { mode = it }, mini, { mini = it }, dial = { m -> FlightDial(d, here, home, s.phone?.point, m) }, map = { m ->
+        FlightViews(mode, { mode = it }, mini, { mini = it }, dial = { m -> FlightDial(s.dial, d, here, home, s.phone?.point, m) }, map = { m ->
             MapCanvas(handle, base, s.customTiles, listOfNotNull(s.area), s.selectedId, s.plan, m, track = s.track, drone = d, next = s.guidance?.let { route.getOrNull(it.nextIndex) }, phone = s.phone, done = s.done, spots = s.folderSpots, coverage = s.gaps)
         }, camera = { m ->
             Box(m.background(Color.Black), contentAlignment = Alignment.Center) {
@@ -106,6 +109,12 @@ fun FlyScreen(vm: AppViewModel, s: UiState, d: DroneState, startOnCamera: Boolea
         val roomy = wide && panel == null
         FlyTopBar(d, s, roomy, Modifier.align(Alignment.TopCenter))
         if (roomy) CameraReadout(d, true, Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 8.dp))
+        if (picking) ViewPicker(mode, if (wide) Modifier.align(Alignment.TopEnd).padding(top = if (roomy) 46.dp else 74.dp, end = 8.dp) else Modifier.align(Alignment.BottomEnd).padding(8.dp)) { mode = it; picking = false }
+        if (base1) Column(Modifier.align(Alignment.CenterStart).padding(start = 6.dp).width(210.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xF011181C)).padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            GlassButton("Voltar para a base", Modifier.fillMaxWidth(), color = Amber) { base1 = false; ask = Ask.RETURN }
+            GlassButton("Pousar aqui", Modifier.fillMaxWidth(), color = Amber) { base1 = false; ask = Ask.LAND }
+            GlassButton("Parar no ar", Modifier.fillMaxWidth(), enabled = auto || d.goingHome || d.landing || s.auto.returning, active = d.goingHome || d.landing) { base1 = false; vm.holdHere() }
+        }
         // Só centraliza: quem está grande continua grande.
         val track = if (handle.following) "Parar de seguir" else "Seguir drone"
         MapButtons(vm, s, base, { base = it }, listOf(track to here, "Controle" to s.phone?.point, "Base H" to home), Modifier.align(Alignment.CenterEnd).padding(end = 8.dp), handle.following, layers = mode != FlyView.CAMERA, extra = {
@@ -119,6 +128,8 @@ fun FlyScreen(vm: AppViewModel, s: UiState, d: DroneState, startOnCamera: Boolea
             handle.following = start
         }
         Column(Modifier.align(Alignment.TopCenter).padding(top = if (roomy) 44.dp else 72.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            RecordingPill(d, s)
+            if (d.confirmLanding) GlassButton("Chão livre? Confirmar pouso", active = true) { vm.confirmLanding() }
             if (auto) StopButton { vm.pauseAuto() }
             else if (mode != FlyView.CAMERA && s.plan != null && panel == null && launch == 0 && !s.auto.returning) GlassButton(if (s.session != null) "Continuar voo" else "Iniciar voo", active = true) { askLaunch() }
             if (d.flying == true && s.blockers.isNotEmpty()) Text(s.blockers.first().message, color = Night, modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(Danger).padding(horizontal = 12.dp, vertical = 5.dp))
@@ -135,21 +146,22 @@ fun FlyScreen(vm: AppViewModel, s: UiState, d: DroneState, startOnCamera: Boolea
             FlyPanel.AREAS -> AreasPanel(vm, s, go)
             FlyPanel.POINTS -> PointsPanel(vm, s, d, go)
             FlyPanel.CAMERA -> if (auto) Text("Durante a missão o app controla a câmera.", color = Soft) else CameraTools(vm, s, d)
-            FlyPanel.MENU -> {
-                ButtonGrid(FlyView.entries, 3) { v, m -> GlassButton(v.label, m, active = v == mode) { mode = v; panel = null } }
-                GlassButton("Planos de voo", Modifier.fillMaxWidth()) { toMissions() }
-                TelemetryGrid(d, here, home)
-            }
         }
     }
     val home1 = @Composable { RailButton(R.drawable.dennys_back, "Voltar") { back() } }
-    val rth = @Composable { RailButton(R.drawable.dennys_return, "Voltar para casa", enabled = d.flying == true, color = Amber) { askReturn = true } }
+    val rth = @Composable { HomeButton(d.flying == true, base1) { base1 = !base1 } }
     val mission = @Composable { RailButton(R.drawable.dennys_missions, "Missão", active = panel == FlyPanel.MISSION) { panel = if (panel == FlyPanel.MISSION) null else FlyPanel.MISSION } }
     val areas = @Composable { RailButton(R.drawable.dennys_area, "Áreas", active = panel == FlyPanel.AREAS) { panel = if (panel == FlyPanel.AREAS) null else FlyPanel.AREAS } }
     val points = @Composable { RailButton(R.drawable.dennys_pin, "Pontos", active = panel == FlyPanel.POINTS) { panel = if (panel == FlyPanel.POINTS) null else FlyPanel.POINTS } }
-    val menu = @Composable { RailButton(R.drawable.dennys_menu, "Menu", active = panel == FlyPanel.MENU) { panel = if (panel == FlyPanel.MENU) null else FlyPanel.MENU } }
-    val kind = @Composable { RailButton(if (video) R.drawable.dennys_video else R.drawable.dennys_photo, if (video) "Mudar para foto" else "Mudar para vídeo", enabled = d.cameraConnected && !d.recording && !auto) { vm.setVideoMode(!video) } }
-    val shutter = @Composable { ShutterButton(video, d.recording, d.cameraConnected && !auto) { if (video) vm.toggleRecording() else vm.command("Foto enviada") { takePhoto(it) } } }
+    val menu = @Composable { RailButton(R.drawable.dennys_view, "Modo de visualização", active = picking) { picking = !picking } }
+    val kind = @Composable { RailButton(if (video) R.drawable.dennys_video else R.drawable.dennys_photo, if (video) "Mudar para foto" else "Mudar para vídeo", enabled = d.cameraConnected && !d.recording && !s.recPaused && !auto) { vm.setVideoMode(!video) } }
+    // Gravando, o lugar da galeria vira pausa e continuar.
+    val extra = @Composable {
+        if (d.recording) RailButton(R.drawable.dennys_pause, "Pausar gravação", enabled = !auto) { vm.pauseRecording() }
+        else if (s.recPaused) RailButton(R.drawable.dennys_play, "Continuar gravação", active = true) { vm.resumeRecording() }
+        else RailButton(R.drawable.dennys_gallery, "Galeria", enabled = d.cameraConnected && !auto) { if (d.flying == true) ask = Ask.GALLERY else go(Screen.GALLERY) }
+    }
+    val shutter = @Composable { ShutterButton(video || s.recPaused, d.recording || s.recPaused, d.cameraConnected && !auto) { if (video || s.recPaused) vm.toggleRecording() else vm.command("Foto enviada") { takePhoto(it) } } }
     val tune = @Composable { RailButton(R.drawable.dennys_tune, "Ajustes da câmera", active = panel == FlyPanel.CAMERA) { panel = if (panel == FlyPanel.CAMERA) null else FlyPanel.CAMERA } }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Night)) {
@@ -168,7 +180,7 @@ fun FlyScreen(vm: AppViewModel, s: UiState, d: DroneState, startOnCamera: Boolea
             }
             Box(Modifier.weight(1f).fillMaxHeight()) { main(true) }
             panel?.let { p -> FlyPanelColumn(p, { panel = null }, Modifier.width(side).fillMaxHeight(), content) }
-            Column(Modifier.width(72.dp).fillMaxHeight().padding(vertical = 6.dp), verticalArrangement = Arrangement.SpaceBetween, horizontalAlignment = Alignment.CenterHorizontally) { menu(); kind(); shutter(); tune() }
+            Column(Modifier.width(72.dp).fillMaxHeight().padding(vertical = 6.dp), verticalArrangement = Arrangement.SpaceBetween, horizontalAlignment = Alignment.CenterHorizontally) { menu(); kind(); shutter(); extra(); tune() }
         } else Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 main(false)
@@ -180,25 +192,31 @@ fun FlyScreen(vm: AppViewModel, s: UiState, d: DroneState, startOnCamera: Boolea
             }
             panel?.let { p -> FlyPanelColumn(p, { panel = null }, Modifier.fillMaxWidth().height(height * 0.45f), content) }
             CameraReadout(d, true, Modifier.fillMaxWidth().padding(top = 6.dp), Arrangement.SpaceEvenly)
-            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) { home1(); rth(); mission(); shutter(); kind(); tune(); menu() }
+            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) { home1(); rth(); mission(); shutter(); extra(); kind(); tune(); menu() }
         }
         if (launch == 2) SlideToFly(if (d.flying == true) "Arraste para iniciar" else "Arraste para decolar", Modifier.align(Alignment.Center), { launch = 0; vm.startAuto() }) { launch = 0 }
     }
 
     if (launch == 1) LaunchDialog(s, d, { launch = 2 }) { launch = 0 }
-    if (askReturn) AlertDialog(
-        onDismissRequest = { askReturn = false },
-        title = { Text("Voltar para casa?") },
-        text = { Text("O drone sobe até a altura de retorno${d.returnHeightM?.let { " de $it m" } ?: " definida no DJI Fly"} e volta ao ponto de decolagem. Confira se o caminho está livre. Você pode retomar pelo controle.") },
-        confirmButton = { TextButton({ askReturn = false; vm.returnHome() }) { Text("Iniciar retorno") } },
-        dismissButton = {
-            Row {
-                TextButton({ askReturn = false; vm.command("Retorno cancelado") { stopReturnHome(it) } }) { Text("Cancelar retorno em curso") }
-                TextButton({ askReturn = false }) { Text("Fechar") }
-            }
-        },
-    )
+    LaunchedEffect(d.flying) { if (d.flying != true) base1 = false }
+    ask?.let { a ->
+        AlertDialog(
+            onDismissRequest = { ask = null },
+            title = { Text(a.title) },
+            text = {
+                Text(when (a) {
+                    Ask.RETURN -> "O drone sobe até a altura de retorno${d.returnHeightM?.let { " de $it m" } ?: " definida no DJI Fly"}, volta ao ponto de decolagem e pousa. Confira se o caminho está livre. Você pode retomar pelo controle."
+                    Ask.LAND -> "O drone desce reto no lugar onde está${d.heightM?.let { ", de ${num(it, 0)} m de altura" }.orEmpty()}. Confira pela câmera se embaixo há chão firme, sem água, fios, galhos, pessoas ou animais. Para interromper: H e Parar no ar."
+                    Ask.GALLERY -> "Com a galeria aberta, a imagem ao vivo some e a câmera não fotografa nem filma. O drone continua no ar. Abra só com ele parado, em lugar seguro e à vista."
+                })
+            },
+            confirmButton = { TextButton({ ask = null; when (a) { Ask.RETURN -> vm.returnHome(); Ask.LAND -> vm.land(); Ask.GALLERY -> go(Screen.GALLERY) } }) { Text(a.yes) } },
+            dismissButton = { TextButton({ ask = null }) { Text("Cancelar") } },
+        )
+    }
 }
+
+private enum class Ask(val title: String, val yes: String) { RETURN("Voltar para a base?", "Iniciar retorno"), LAND("Pousar aqui?", "Pousar"), GALLERY("Abrir a galeria em voo?", "Abrir") }
 
 @Composable
 private fun CameraTools(vm: AppViewModel, s: UiState, d: DroneState) = Glass(Modifier.fillMaxWidth()) {

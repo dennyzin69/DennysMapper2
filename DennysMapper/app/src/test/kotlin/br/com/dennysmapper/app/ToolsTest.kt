@@ -57,6 +57,18 @@ class ToolsTest {
         assertEquals(listOf("Motores desligados"), v.update(DroneState(aircraftConnected = true, motorsOn = false), AutoStatus(), 300).phrases.map { it.text })
     }
 
+    @Test fun cadastroDeClientes() {
+        val c = Client("João\tda Silva", "(98) 99999-0000", "São Luís", "liga \\ antes\nsó de manhã", listOf("Boa Vista", "Santa Fé"), listOf("Pasta 1"))
+        assertEquals(listOf(c, Client("Ana")), ClientCodec.decode(ClientCodec.encode(listOf(c, Client("Ana")))))
+        assertEquals(emptyList<Client>(), ClientCodec.decode(ByteArray(0)))
+        val p = br.com.dennysmapper.geo.GeoPolygon(listOf(GeoPoint(-3.0, -38.0), GeoPoint(-3.0, -37.9), GeoPoint(-2.9, -37.9)))
+        val areas = listOf(Area("A", p, "Bruno", "Sítio"), Area("B", p, "Ana", "Roça"), Area("C", p))
+        assertEquals(listOf("Ana", "Bruno"), allClients(listOf(Client("Ana", "1")), areas).map { it.name })
+        assertEquals("1", allClients(listOf(Client("Ana", "1")), areas)[0].phone)
+        assertEquals(listOf("Boa Vista", "Santa Fé"), c.allFarms(areas)); assertEquals(listOf("Roça"), Client("Ana").allFarms(areas))
+        assertEquals(100, radarRange(87.0)); assertEquals(25, radarRange(0.0)); assertEquals("02:05", clock(125)); assertEquals("1:00:01", clock(3601))
+    }
+
     @Test fun pastasDePontos() {
         val p = Spot("Ponto 2", GeoPoint(-3.0, -38.0), 20.0, 15, 5L, folder = "Fazenda Boa Vista")
         assertEquals(p, Codec.decodeSpots(Codec.encodeSpots(listOf(p)))[0])

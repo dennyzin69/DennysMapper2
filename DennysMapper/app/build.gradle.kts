@@ -25,7 +25,7 @@ android {
         targetSdk = 35
         // Cada compilação no GitHub recebe um número maior, para o Android aceitar a atualização por cima.
         versionCode = 100 + (System.getenv("BUILD_NUMBER")?.toIntOrNull() ?: 0)
-        versionName = "0.11.0"
+        versionName = "0.13.0"
         // A versão aparece junto do nome, embaixo do ícone.
         manifestPlaceholders["APP_LABEL"] = "SkyMap $versionName"
         buildConfigField("String", "BUILD_DATE", "\"${LocalDate.now().format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))}\"")
@@ -81,6 +81,7 @@ dependencies {
     implementation(project(":core:drone-api"))
     implementation(project(":drone:dji"))
     implementation(libs.maplibre)
+    implementation(libs.okhttp)
     implementation(libs.lifecycle.runtime.compose)
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)

@@ -1,7 +1,6 @@
 package br.com.dennysmapper.app.ui
 
 import android.app.Activity
-import android.content.pm.ActivityInfo
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.Crossfade
@@ -50,7 +49,7 @@ import br.com.dennysmapper.drone.DroneState
 import br.com.dennysmapper.drone.SdkPhase
 import kotlinx.coroutines.delay
 
-enum class Screen(val title: String) { HOME("Início"), FLY("Voo"), PLANS("Planos de voo"), MAP("Mapa"), PLAN("Plano de voo"), SETTINGS("Ajustes"), POINTS("Coletar pontos") }
+enum class Screen(val title: String) { HOME("Início"), FLY("Voo"), PLANS("Planos de voo"), MAP("Mapa"), PLAN("Plano de voo"), SETTINGS("Ajustes"), POINTS("Coletar pontos"), CLIENTS("Clientes"), GALLERY("Galeria") }
 
 @Composable
 fun AppShell(vm: AppViewModel = viewModel()) {
@@ -96,9 +95,6 @@ fun AppShell(vm: AppViewModel = viewModel()) {
                     }
                 }
             }
-            LaunchedEffect(s.landscape) {
-                (view.context as? Activity)?.requestedOrientation = if (s.landscape) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-            }
             Column(Modifier.fillMaxSize()) {
                 if (screen != Screen.HOME && screen != Screen.FLY) Row(Modifier.fillMaxWidth().background(BarColor).padding(end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                     BackArrow { back() }
@@ -106,11 +102,13 @@ fun AppShell(vm: AppViewModel = viewModel()) {
                 }
                 Crossfade(screen, Modifier.weight(1f), label = "tela") { t ->
                     when (t) {
-                        Screen.HOME -> HomeScreen(d, wide) { to, cam -> camera = cam; go(to) }
-                        Screen.FLY -> FlyScreen(vm, s, d, camera, ::back) { camera = false; go(it) }
+                        Screen.HOME -> HomeScreen(s, d, wide) { to, cam -> camera = cam; go(to) }
+                        Screen.FLY -> FlyScreen(vm, s, d, camera, ::back) { camera = it == Screen.GALLERY; go(it) }
                         Screen.PLANS -> PlansScreen(vm, s, ::go)
                         Screen.MAP -> MapsScreen(vm, s, d) { go(Screen.PLAN) }
                         Screen.PLAN -> MissionsScreen(vm, s) { camera = false; go(it) }
+                        Screen.CLIENTS -> ClientsScreen(vm, s) { camera = false; go(it) }
+                        Screen.GALLERY -> GalleryScreen(vm, d)
                         Screen.SETTINGS -> SettingsScreen(vm, s, d)
                         Screen.POINTS -> PointsScreen(vm, s, d) { go(Screen.PLAN) }
                     }
@@ -188,10 +186,11 @@ fun connectionText(d: DroneState) = when {
 }
 
 @Composable
-private fun HomeScreen(d: DroneState, wide: Boolean, go: (Screen, Boolean) -> Unit) = ScrollScreen {
+private fun HomeScreen(s: UiState, d: DroneState, wide: Boolean, go: (Screen, Boolean) -> Unit) = ScrollScreen {
     val cards = @Composable {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            HomeCard("Câmera", if (d.aircraftConnected) "Ao vivo, mapa e voo" else "Drone desconectado", R.drawable.dennys_fly, Modifier.weight(1f)) { go(Screen.FLY, true) }
+            HomeCard("Câmera", if (d.aircraftConnected) "Mapa e voo" else "Drone desconectado", R.drawable.dennys_fly, Modifier.weight(1f)) { go(Screen.FLY, true) }
+            HomeCard("Clientes", s.everyClient.size.let { if (it == 0) "Propriedades e áreas" else "$it cadastrados" }, R.drawable.dennys_client, Modifier.weight(1f)) { go(Screen.CLIENTS, false) }
             HomeCard("Ajustes", "Botões, voz e mapa", R.drawable.dennys_settings, Modifier.weight(1f)) { go(Screen.SETTINGS, false) }
         }
     }

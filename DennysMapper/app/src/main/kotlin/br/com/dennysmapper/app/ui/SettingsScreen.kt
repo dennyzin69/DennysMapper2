@@ -10,9 +10,11 @@ import br.com.dennysmapper.app.BuildConfig
 import br.com.dennysmapper.app.UiState
 import br.com.dennysmapper.drone.DroneState
 import br.com.dennysmapper.drone.SdkPhase
+import br.com.dennysmapper.geo.GeoPoint
 
 @Composable
 fun SettingsScreen(vm: AppViewModel, s: UiState, d: DroneState) = ScrollScreen {
+    DialPicker(vm, s, d)
     Glass(Modifier.fillMaxWidth()) {
         Title("Conexão DJI")
         Text(connectionText(d), color = if (d.sdk == SdkPhase.FAILED) Amber else Soft, modifier = Modifier.padding(vertical = 8.dp))
@@ -32,6 +34,7 @@ fun SettingsScreen(vm: AppViewModel, s: UiState, d: DroneState) = ScrollScreen {
         ))
         if (d.sdk == SdkPhase.FAILED) GlassButton("Tentar registrar de novo", Modifier.padding(top = 12.dp)) { vm.drone.reconnect() }
     }
+    TelemetryGrid(d, if (d.lat != null && d.lon != null) GeoPoint(d.lat!!, d.lon!!) else null, if (d.homeLat != null && d.homeLon != null) GeoPoint(d.homeLat!!, d.homeLon!!) else null)
     Glass(Modifier.fillMaxWidth()) {
         Title("Como conectar")
         Text(
@@ -71,12 +74,6 @@ fun SettingsScreen(vm: AppViewModel, s: UiState, d: DroneState) = ScrollScreen {
         if (d.simulator) Text("Ligado", color = Mint)
         else if (d.simulatorUsed) Text("Já usado. Reinicie o drone e o app antes de voar de verdade.", color = Amber)
         GlassButton(if (d.simulator) "Desligar simulador" else "Ligar simulador", Modifier.padding(top = 8.dp), enabled = d.aircraftConnected && !s.auto.phase.active, active = d.simulator) { if (d.simulator) vm.stopSimulator() else vm.startSimulator() }
-    }
-    Glass(Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            Text("Manter a tela na horizontal", Modifier.weight(1f))
-            androidx.compose.material3.Switch(checked = s.landscape, onCheckedChange = vm::setLandscape)
-        }
     }
     JournalPanel(vm)
     Text("SkyMap ${BuildConfig.VERSION_NAME} · compilação ${BuildConfig.VERSION_CODE}", color = Soft)

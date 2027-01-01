@@ -1,4 +1,4 @@
-# Arquitetura (versão 0.11.0)
+# Arquitetura (versão 0.13.0)
 
 ```
 :app ─┬─ :core:planner ─── :core:geo
@@ -50,6 +50,8 @@ O Mini 3 informa o dono do comando como UNKNOWN mesmo depois de entregá-lo (iss
 | Troca de bateria e replanejamento parcial | Pronto, testado só em simulação no computador | `Session`, `SurveyPlanner` |
 | Pontos coletados com o drone, em pastas | Pastas novas na 0.11.0 | `Spot`, `PointsPanel`, `PointsScreen` |
 | Início do voo arrastando o dedo | Novo na 0.11.0, falta ver no aparelho | `Launch` |
+| Galeria do cartão, pausa da gravação, pouso pelo H | Novo na 0.13.0. **Falta testar com o Mini 3** | `DjiGallery`, `GalleryScreen` |
+| Clientes e propriedades; bússola à escolha | Novo na 0.13.0 | `Clients`, `ClientsScreen`, `FlightDial` |
 | Registro de erros | Novo na 0.11.0 | `Journal`, `CrashLog` |
 | Ajustes da câmera e calibração | Pronto, falta testar com o drone | `CameraSettings`, `DjiLink` |
 | Avisos por voz | Pronto, falta ouvir no aparelho | `Announcer`, `Voice` |
@@ -67,6 +69,7 @@ O Mini 3 informa o dono do comando como UNKNOWN mesmo depois de entregá-lo (iss
 
 - Satélite: Sentinel-2 cloudless 2016 (camada `s2cloudless_3857`), EOX, CC BY 4.0. Resolução de 10 m.
 - Híbrido: a mesma imagem (ou o HD, se houver chave) com ruas, rios, limites e nomes do OpenFreeMap (OpenStreetMap) em vetor. Uso comercial permitido, sem chave; até 3.000 blocos por download.
+- De perto, o satélite e o híbrido usam o CBERS-4A WPM do INPE (2 m, CC BY 4.0), sem chave. `Cog` lê pedaços do GeoTIFF público, `InpeImagery` escolhe a cena mais limpa de cada região e monta os blocos, e `InpeTiles` os entrega ao MapLibre.
 - Terreno: Terrain Light, EOX, com dados OpenStreetMap.
 - Alta resolução: chave do MapTiler ou endereço próprio, em Ajustes. Só com internet, porque o download depende da licença.
 - Ruas: OpenFreeMap, dados OpenStreetMap.

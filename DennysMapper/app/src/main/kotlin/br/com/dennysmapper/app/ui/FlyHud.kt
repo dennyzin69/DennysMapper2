@@ -1,5 +1,6 @@
 package br.com.dennysmapper.app.ui
 
+import android.os.SystemClock
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -16,7 +17,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -29,6 +34,8 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.coerceIn
@@ -36,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import br.com.dennysmapper.app.R
 import br.com.dennysmapper.app.UiState
+import br.com.dennysmapper.app.clock
 import br.com.dennysmapper.app.flightStatus
 import br.com.dennysmapper.app.modeLetter
 import br.com.dennysmapper.drone.CameraSetting
@@ -44,12 +52,13 @@ import br.com.dennysmapper.drone.RATIO_4_3
 import br.com.dennysmapper.drone.cameraLabel
 import br.com.dennysmapper.geo.GeoPoint
 import br.com.dennysmapper.geo.Measure
+import kotlinx.coroutines.delay
 import java.util.Locale
 import kotlin.math.abs
 
 /** O que o quadro do canto mostra: a outra vista, a bússola, ou só um ícone. */
 enum class Mini { VIEW, COMPASS, HIDDEN }
-enum class FlyPanel(val title: String) { MISSION("Missão"), AREAS("Áreas"), POINTS("Pontos"), CAMERA("Câmera"), MENU("Menu") }
+enum class FlyPanel(val title: String) { MISSION("Missão"), AREAS("Áreas"), POINTS("Pontos"), CAMERA("Câmera") }
 
 /** Texto sobre a imagem: contorno escuro em vez de fundo. */
 @Composable
@@ -91,8 +100,14 @@ fun FlyTopBar(d: DroneState, s: UiState, wide: Boolean, modifier: Modifier) {
             }
         }
     }
-    if (wide) Row(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) { Box(Modifier.weight(1f)) { status() }; numbers() }
-    else Column(modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) { status(); numbers() }
+    // Graus decimais, como no KML e no Google Maps.
+    val place = @Composable {
+        Column {
+            listOf("Lat" to d.lat, "Lon" to d.lon).forEach { (k, v) -> Text("$k ${v?.let { "%.6f".format(Locale.US, it) } ?: "—"}", color = Ink, style = hud(MaterialTheme.typography.labelLarge), fontWeight = FontWeight.Bold, maxLines = 1) }
+        }
+    }
+    if (wide) Row(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) { Box(Modifier.weight(1f)) { status() }; place(); numbers() }
+    else Column(modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) { status(); Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) { numbers(); place() } }
 }
 
 /** Bateria do drone. As faixas do anel são a carga que o próprio drone calcula para pousar e para voltar. */
@@ -141,7 +156,6 @@ fun CameraReadout(d: DroneState, wide: Boolean, modifier: Modifier, spread: Arra
     fun of(c: CameraSetting) = d.camera[c]?.let(::cameraLabel) ?: "—"
     val ratio = d.camera[CameraSetting.RATIO]
     val items = listOfNotNull(
-        Triple("Fotos", if (d.cameraConnected) "${d.photoCount}" else "—", Ink),
         Triple("Formato", of(CameraSetting.RATIO), if (ratio == null || ratio == RATIO_4_3) Ink else Amber),
         if (wide) Triple("Obturador", of(CameraSetting.SHUTTER), Ink) else null,
         if (wide) Triple("ISO", of(CameraSetting.ISO), Ink) else null,
@@ -155,7 +169,7 @@ fun CameraReadout(d: DroneState, wide: Boolean, modifier: Modifier, spread: Arra
     }
 }
 
-/** O que saiu da barra de cima continua aqui, no menu. */
+/** O que saiu da barra de cima continua aqui, nos Ajustes. */
 @Composable
 fun TelemetryGrid(d: DroneState, here: GeoPoint?, home: GeoPoint?) = Glass(Modifier.fillMaxWidth()) {
     Title("Telemetria")
@@ -273,5 +287,43 @@ private fun MiniButton(text: String?, @DrawableRes icon: Int?, description: Stri
     Box(Modifier.size(22.dp).clip(RoundedCornerShape(5.dp)).background(Color(0x99000000)), contentAlignment = Alignment.Center) {
         if (text != null) Text(text, color = Color.White, style = MaterialTheme.typography.labelLarge)
         if (icon != null) Icon(painterResource(icon), contentDescription = description, tint = Color.White, modifier = Modifier.size(16.dp))
+    }
+}
+
+/** Abre ao lado do botão de visualização: um toque troca o que aparece na tela. */
+@Composable
+fun ViewPicker(mode: FlyView, modifier: Modifier, pick: (FlyView) -> Unit) = Row(
+    modifier.clip(RoundedCornerShape(16.dp)).background(Color(0xF011181C)).border(1.dp, Color(0x55FFFFFF), RoundedCornerShape(16.dp)).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
+) {
+    listOf(FlyView.CAMERA to R.drawable.dennys_photo, FlyView.MAP to R.drawable.dennys_map, FlyView.SPLIT to R.drawable.dennys_split).forEach { (v, icon) ->
+        val on = v == mode
+        Column(Modifier.width(74.dp).clip(RoundedCornerShape(12.dp)).background(if (on) Mint else Color(0x22FFFFFF)).clickable { pick(v) }.padding(vertical = 7.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(painterResource(icon), contentDescription = null, tint = if (on) Night else Ink, modifier = Modifier.size(24.dp))
+            Text(v.label, color = if (on) Night else Ink, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        }
+    }
+}
+
+/** Retorno e pouso: o mesmo H que marca a base no mapa. */
+@Composable
+fun HomeButton(enabled: Boolean, active: Boolean, onClick: () -> Unit) = Box(
+    Modifier.size(46.dp).clip(RoundedCornerShape(12.dp)).background(if (active) Mint else Color.Transparent).clickable(enabled = enabled, onClick = onClick).alpha(if (enabled) 1f else 0.4f).semantics { contentDescription = "Base" },
+    contentAlignment = Alignment.Center,
+) {
+    Box(Modifier.size(34.dp).clip(CircleShape).background(Color(0xFFE86A17)).border(2.dp, Color.White, CircleShape), contentAlignment = Alignment.Center) {
+        Text("H", color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+    }
+}
+
+/** Tempo da gravação, somando as partes de antes da pausa. */
+@Composable
+fun RecordingPill(d: DroneState, s: UiState) {
+    var now by remember { mutableStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(d.recording) { while (d.recording) { now = SystemClock.elapsedRealtime(); delay(500) } }
+    if (!d.recording && !s.recPaused) return
+    val here = if (d.recording) maxOf(d.recordSeconds ?: 0, ((now - s.recStart) / 1000).toInt()) else 0
+    Row(Modifier.clip(RoundedCornerShape(10.dp)).background(Color(0xCC0B1013)).padding(horizontal = 12.dp, vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(11.dp).clip(CircleShape).background(if (d.recording) Danger else Amber))
+        Text(clock(s.recBase + here) + if (s.recPaused) " pausado" else "", color = Ink, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
     }
 }

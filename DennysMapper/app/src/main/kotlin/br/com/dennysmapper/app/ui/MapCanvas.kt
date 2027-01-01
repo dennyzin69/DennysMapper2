@@ -32,9 +32,11 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import br.com.dennysmapper.app.App
 import br.com.dennysmapper.app.Area
 import br.com.dennysmapper.app.BaseMap
 import br.com.dennysmapper.app.MapProbe
+import br.com.dennysmapper.app.InpeTiles
 import br.com.dennysmapper.app.MapStyles
 import br.com.dennysmapper.app.PhoneFix
 import br.com.dennysmapper.app.Spot
@@ -141,6 +143,7 @@ fun MapCanvas(
     LaunchedEffect(close) { if (close) { delay(6_000); told = true } }
     val view = remember {
         MapLibre.getInstance(context)
+        InpeTiles.install((context.applicationContext as App).journal)
         // TextureView: permite cantos arredondados e a janela flutuante sobre o vídeo.
         MapView(context, MapLibreMapOptions.createFromAttributes(context).textureMode(true).logoEnabled(false)).apply { onCreate(null) }
     }
@@ -183,7 +186,7 @@ fun MapCanvas(
                 latestDraw?.tap?.invoke(g) ?: latestTap(g)
                 true
             }
-            m.addOnCameraIdleListener { close = m.cameraPosition.zoom > 15.2 }
+            m.addOnCameraIdleListener { close = m.cameraPosition.zoom > 17.3 }
             handle.map = m
         }
         var grabbed = false
@@ -317,7 +320,7 @@ fun MapCanvas(
         val roomy = maxWidth > 240.dp
         AndroidView(factory = { view }, modifier = Modifier.fillMaxSize())
         // Explica a imagem embaçada em vez de parecer defeito. Em voo, a tela fica livre.
-        val hint = "Esta imagem não tem mais detalhe que isto. Para ver nítido de perto: botão de camadas, Satélite HD.".takeIf { close && !told && drone?.flying != true && base.coarse(customTiles) }
+        val hint = "A imagem gratuita do INPE vai até aqui: 2 m por ponto. Para ver nítido mais de perto: botão de camadas, Satélite HD.".takeIf { close && !told && drone?.flying != true && base.coarse(customTiles) }
         if (roomy) (problem ?: hint)?.let { Glass(Modifier.align(Alignment.TopCenter).padding(top = 76.dp, start = 60.dp, end = 60.dp).widthIn(max = 420.dp), padding = 10.dp, fill = Color(0xF0151C20)) { Text(it, color = Amber, style = MaterialTheme.typography.bodySmall) } }
     }
 }

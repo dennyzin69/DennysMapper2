@@ -14,6 +14,7 @@ fun modeLetter(d: DroneState): String? = when (val m = d.modeSwitch) {
 fun flightStatus(d: DroneState, auto: AutoStatus): String = when {
     !d.aircraftConnected -> if (d.controllerConnected) "Drone desconectado" else "Conecte o controle"
     auto.phase.active -> auto.step + if (auto.total > 0) " · ${auto.photos}/${auto.total}" else ""
+    d.landing -> "Pousando"
     d.goingHome || auto.returning -> "Voltando para casa"
     d.flying == true -> "Em voo"
     d.motorsOn == true -> "Motores ligados"

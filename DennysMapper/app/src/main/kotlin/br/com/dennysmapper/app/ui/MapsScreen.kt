@@ -186,9 +186,9 @@ fun AreaSheet(vm: AppViewModel, s: UiState, area: Area, fresh: Boolean, saved: (
     Title(if (fresh) "Novo talhão" else "Dados do talhão")
     OutlinedTextField(name, { name = it }, label = { Text("Talhão") }, singleLine = true, modifier = Modifier.fillMaxWidth())
     OutlinedTextField(client, { client = it }, label = { Text("Cliente") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-    Suggestions(s.areas.map { it.client }, client) { client = it }
+    Suggestions(s.everyClient.map { it.name }, client) { client = it }
     OutlinedTextField(farm, { farm = it }, label = { Text("Fazenda") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-    Suggestions(s.areas.filter { client.isBlank() || it.client == client.trim() }.map { it.farm }, farm) { farm = it }
+    Suggestions(s.everyClient.filter { client.isBlank() || it.name == client.trim() }.flatMap { it.allFarms(s.areas) }, farm) { farm = it }
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         AREA_COLORS.forEach { c ->
             val on = c == area.color
@@ -239,7 +239,7 @@ private fun OfflineSheet(vm: AppViewModel, base: BaseMap, handle: MapHandle, clo
     val bounds = remember { handle.bounds() }
     if (!base.offline) Text("O download não é oferecido para a sua fonte de mapa, porque depende da licença contratada. Troque para Híbrido, Satélite ou Ruas.", color = Soft)
     else if (bounds != null) {
-        val tiles = OfflineMaps.tileCount(bounds.latitudeSouth, bounds.longitudeWest, bounds.latitudeNorth, bounds.longitudeEast, base.maxZoom)
+        val tiles = OfflineMaps.tileCount(bounds.latitudeSouth, bounds.longitudeWest, bounds.latitudeNorth, bounds.longitudeEast, base.deepest)
         val ok = tiles <= OfflineMaps.MAX_TILES
         Text("Baixa a região visível na camada ${base.label}: $tiles blocos." + if (ok) "" else " Aproxime o mapa para ficar abaixo de ${OfflineMaps.MAX_TILES}.", color = if (ok) Soft else Amber)
         GlassButton(progress?.let { "Baixando: $it%" } ?: "Baixar esta região", Modifier.fillMaxWidth(), enabled = ok && progress == null, active = progress == null && ok) {

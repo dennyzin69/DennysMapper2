@@ -64,6 +64,8 @@ data class DroneState(
     val flightTimeS: Int? = null,
     val gimbalPitch: Double? = null,
     val recording: Boolean = false,
+    /** Duração do vídeo que está sendo gravado. */
+    val recordSeconds: Int? = null,
     val shooting: Boolean = false,
     /** Fotos detectadas desde que o drone conectou. */
     val photoCount: Int = 0,
@@ -105,6 +107,9 @@ data class DroneState(
     val batteryTemperature: Double? = null,
     val motorsOn: Boolean? = null,
     val goingHome: Boolean = false,
+    val landing: Boolean = false,
+    /** Perto do chão o drone para e espera o piloto confirmar o pouso. */
+    val confirmLanding: Boolean = false,
     val compassError: Boolean = false,
     /** Etapa da calibração da bússola: IDLE, HORIZONTAL, VERTICAL, SUCCEEDED ou FAILED. */
     val compassStep: String? = null,
@@ -146,6 +151,11 @@ interface DroneLink {
     fun startReturnHome(done: CommandResult)
     fun stopReturnHome(done: CommandResult)
     fun takeOff(done: CommandResult)
+    fun startLanding(done: CommandResult) = done("Pouso não disponível")
+    fun stopLanding(done: CommandResult) = done("Pouso não disponível")
+    fun confirmLanding(done: CommandResult) = done("Pouso não disponível")
+    /** Nulo quando o equipamento não dá acesso ao cartão. */
+    val gallery: DroneGallery? get() = null
     /** Pede o comando do drone. O controle remoto pode retomá-lo a qualquer momento. */
     fun takeControl(done: CommandResult)
     fun releaseControl(done: CommandResult)

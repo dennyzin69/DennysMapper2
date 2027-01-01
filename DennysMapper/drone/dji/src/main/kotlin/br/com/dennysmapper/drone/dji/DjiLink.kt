@@ -5,6 +5,7 @@ import android.os.SystemClock
 import android.view.Surface
 import br.com.dennysmapper.drone.CameraSetting
 import br.com.dennysmapper.drone.CommandResult
+import br.com.dennysmapper.drone.DroneGallery
 import br.com.dennysmapper.drone.DroneLink
 import br.com.dennysmapper.drone.DroneState
 import br.com.dennysmapper.drone.RATIO_4_3
@@ -168,7 +169,8 @@ object DjiLink : DroneLink {
             if (ok) copy(homeLat = p!!.latitude, homeLon = p.longitude) else this
         }
         on(FlightControllerKey.KeyIsFlying) { copy(flying = it) }
-        on(FlightControllerKey.KeyFlightMode) { m -> copy(appMode = m?.let { it == FlightMode.VIRTUAL_STICK }, goingHome = m == FlightMode.GO_HOME) }
+        on(FlightControllerKey.KeyFlightMode) { m -> copy(appMode = m?.let { it == FlightMode.VIRTUAL_STICK }, goingHome = m == FlightMode.GO_HOME, landing = m == FlightMode.AUTO_LANDING || m == FlightMode.FORCE_LANDING) }
+        on(FlightControllerKey.KeyIsLandingConfirmationNeeded) { copy(confirmLanding = it == true) }
         on(FlightControllerKey.KeyRemoteControllerFlightMode) { copy(modeSwitch = it?.name) }
         on(FlightControllerKey.KeyLowBatteryRTHInfo) { i ->
             copy(remainingS = i?.remainingFlightTime, batteryToHome = i?.batteryPercentNeededToGoHome, batteryToLand = i?.batteryPercentNeededToLand)
@@ -213,6 +215,7 @@ object DjiLink : DroneLink {
         on(GimbalKey.KeyGimbalAttitude, main) { copy(gimbalPitch = it?.pitch) }
         on(CameraKey.KeyConnection, main) { copy(cameraConnected = it == true) }
         on(CameraKey.KeyIsRecording, main) { copy(recording = it == true) }
+        on(CameraKey.KeyRecordingTime, main) { copy(recordSeconds = it) }
         on(CameraKey.KeyIsShootingPhoto, main) { copy(shooting = it == true, photoCount = if (it == true && !shooting) photoCount + 1 else photoCount) }
         MediaDataCenter.getInstance().cameraStreamManager.run {
             removeAvailableCameraUpdatedListener(cameras)
@@ -287,6 +290,11 @@ object DjiLink : DroneLink {
 
     override fun startReturnHome(done: CommandResult) = ready(done) { act(FlightControllerKey.KeyStartGoHome, null, done) }
     override fun stopReturnHome(done: CommandResult) = ready(done) { act(FlightControllerKey.KeyStopGoHome, null, done) }
+
+    override fun startLanding(done: CommandResult) = ready(done) { act(FlightControllerKey.KeyStartAutoLanding, null, done) }
+    override fun stopLanding(done: CommandResult) = ready(done) { act(FlightControllerKey.KeyStopAutoLanding, null, done) }
+    override fun confirmLanding(done: CommandResult) = ready(done) { act(FlightControllerKey.KeyConfirmLanding, null, done) }
+    override val gallery: DroneGallery? get() = DjiGallery
 
     // ---------- Voo automático (Virtual Stick) ----------
 

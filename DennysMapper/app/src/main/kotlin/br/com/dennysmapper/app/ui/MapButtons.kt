@@ -70,8 +70,8 @@ fun HdSetup(vm: AppViewModel, s: UiState, saved: () -> Unit = {}) {
     val uri = LocalUriHandler.current
     val context = LocalContext.current
     var url by remember(s.customTiles) { mutableStateOf(s.customTiles) }
-    Text("O satélite incluído tem 10 m por ponto e fica embaçado de perto. A imagem nítida exige uma chave sua da Esri, com cota grátis por mês. Faça uma vez só; ela vale também para o Híbrido:", color = Soft)
-    Text("1. Abra o site e crie a conta.\n2. No painel, entre em Credentials (ou API keys) e crie uma API key com acesso a Basemaps.\n3. Copie a chave, volte aqui e toque em Colar.", modifier = Modifier.padding(vertical = 8.dp))
+    Text("A imagem incluída, do INPE, tem 2 m por ponto e não pede chave. Para ver nítido ainda mais de perto, use uma chave sua da Esri, com cota grátis por mês. Ela vale também para o Híbrido:", color = Soft)
+    Text("1. Abra o site, crie a conta e toque em My portal.\n2. Content, My content, New item, Developer credentials, API key credentials.\n3. Escolha Public application e No item access.\n4. Em Privileges, marque Basemaps.\n5. Em Expiration date, escolha até 1 ano. Deixe Referrers vazio.\n6. Dê um título, escolha Generate the API key e copie. Ela só aparece uma vez.\n7. Volte aqui e toque em Colar.", modifier = Modifier.padding(vertical = 8.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         GlassButton("Abrir o site", Modifier.weight(1f)) { runCatching { uri.openUri("https://location.arcgis.com/sign-up/") } }
         GlassButton("Colar", Modifier.weight(1f), active = true) {

@@ -26,23 +26,28 @@ enum class BaseMap(val label: String, val maxZoom: Int, val offline: Boolean) {
     /** Endereço informado pelo usuário, sob a licença que ele contratou; por isso não há download em massa. */
     CUSTOM("Satélite HD", 19, false);
 
-    /** A imagem de 10 m embutida é a mais nítida que esta camada tem? */
+    /** Zoom mais fundo que o download alcança: as camadas de satélite incluem os blocos do INPE. */
+    val deepest get() = if (this == HYBRID || this == SATELLITE) 16 else maxZoom
+    /** A imagem gratuita, de 2 m, é a mais nítida que esta camada tem? */
     fun coarse(customTiles: String) = this == SATELLITE || (this == HYBRID && customTiles.isBlank())
 }
 
 object MapStyles {
     const val STREETS_URL = "https://tiles.openfreemap.org/styles/liberty"
     /** Endereço simbólico: o conteúdo é gravado no banco do mapa antes do download. */
-    const val SATELLITE_URL = "https://dennysmapper.invalid/satelite-v3.json"
+    const val SATELLITE_URL = "https://dennysmapper.invalid/satelite-v4.json"
     private const val TERRAIN_URL = "https://dennysmapper.invalid/terreno-v2.json"
     const val SATELLITE_TILES = "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg"
     const val TERRAIN_TILES = "https://tiles.maps.eox.at/wmts/1.0.0/terrain-light_3857/default/g/{z}/{y}/{x}.jpg"
-    private const val HYBRID_URL = "https://dennysmapper.invalid/hibrido-v1.json"
+    private const val HYBRID_URL = "https://dennysmapper.invalid/hibrido-v2.json"
     private const val SENTINEL = "Sentinel-2 cloudless https://s2maps.eu por EOX IT Services GmbH (contém dados Copernicus Sentinel modificados 2016 e 2017)"
     /** Ruas, rios e nomes em vetor: não perdem nitidez ao aproximar. */
     const val ROADS_URL = "https://tiles.openfreemap.org/planet"
     const val FONTS_URL = "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf"
-    val satellite = raster(SATELLITE_TILES, BaseMap.SATELLITE.maxZoom, SENTINEL)
+    /** De longe, o mosaico sem nuvens de 10 m; de perto, a imagem de 2 m do INPE por cima. */
+    val satellite get() = """{"version":8,"sources":{"base":${source(SATELLITE_TILES, BaseMap.SATELLITE.maxZoom, SENTINEL)},"inpe":$INPE},
+"layers":[{"id":"fundo","type":"background","paint":{"background-color":"#0B1013"}},{"id":"base","type":"raster","source":"base"},{"id":"inpe","type":"raster","source":"inpe"}]}"""
+    private const val INPE = """{"type":"raster","tiles":["${InpeTiles.URL_TEMPLATE}"],"tileSize":128,"minzoom":14,"maxzoom":16,"attribution":"CBERS-4A WPM: INPE / Brazil Data Cube, CC BY 4.0"}"""
     val terrain = raster(TERRAIN_TILES, BaseMap.TERRAIN.maxZoom, "Terrain Light: dados © OpenStreetMap e outros, renderização © EOX")
 
     /** Endereço do estilo e, se ele for montado pelo app, o conteúdo. */
@@ -73,10 +78,10 @@ object MapStyles {
     fun hybrid(hd: String): String {
         val sources = listOfNotNull(
             "\"base\":" + source(SATELLITE_TILES, BaseMap.SATELLITE.maxZoom, SENTINEL),
-            if (hd.isBlank()) null else "\"hd\":" + source(hd, BaseMap.CUSTOM.maxZoom, credit(hd)),
+            if (hd.isBlank()) "\"inpe\":$INPE" else "\"hd\":" + source(hd, BaseMap.CUSTOM.maxZoom, credit(hd)),
             """"ruas":{"type":"vector","url":"$ROADS_URL","attribution":"OpenFreeMap © OpenMapTiles, dados © OpenStreetMap"}""",
         )
-        val images = """{"id":"base","type":"raster","source":"base"}""" + if (hd.isBlank()) "" else """,{"id":"hd","type":"raster","source":"hd"}"""
+        val images = """{"id":"base","type":"raster","source":"base"}""" + if (hd.isBlank()) """,{"id":"inpe","type":"raster","source":"inpe"}""" else """,{"id":"hd","type":"raster","source":"hd"}"""
         return """{"version":8,"glyphs":"$FONTS_URL","sources":{${sources.joinToString(",")}},
 "layers":[{"id":"fundo","type":"background","paint":{"background-color":"#0B1013"}},$images,$OVERLAY]}"""
     }
