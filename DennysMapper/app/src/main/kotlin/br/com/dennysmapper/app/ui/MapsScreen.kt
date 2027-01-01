@@ -173,7 +173,7 @@ private fun contains(r: List<GeoPoint>, p: GeoPoint): Boolean {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun Panel(onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) =
-    ModalBottomSheet(onDismissRequest = onClose, containerColor = Color(0xF2151C20), contentColor = Ink) {
+    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Color(0xF2151C20), contentColor = Ink) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
     }
 

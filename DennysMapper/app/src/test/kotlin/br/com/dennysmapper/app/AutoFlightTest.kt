@@ -50,6 +50,8 @@ class AutoFlightTest {
         override fun startReturnHome(done: CommandResult) { goHomeCalls++; going = true; done(null) }
         override fun stopReturnHome(done: CommandResult) { going = false; done(null) }
         override fun takeOff(done: CommandResult) { taking = true; state.value = state.value.copy(flying = true); done(null) }
+        var stopped = false
+        override fun stopTakeOff(done: CommandResult) { stopped = true; taking = false; done(null) }
         override fun takeControl(done: CommandResult) { if (refuseControl != null) done(refuseControl) else { control = true; enables++; done(null) } }
         override fun releaseControl(done: CommandResult) { if (refuseRelease > 0) { refuseRelease--; done("ocupado") } else { control = false; command = null; done(null) } }
         override fun send(command: StickCommand) { if (!control) sentWithoutControl++; this.command = command }
@@ -179,6 +181,29 @@ class AutoFlightTest {
     @Test fun cameraRecusa() { val (_, a) = interrupted { x, _ -> x.refusePhotos = true }; assertTrue(a.status.message!!.contains("cartão cheio")) }
     @Test fun poucosSatelites() { interrupted { x, _ -> x.state.value = x.state.value.copy(satellites = 6) } }
     @Test fun devolucaoTeimosa() { val (d, _) = interrupted { x, a -> x.refuseRelease = 3; a.pause() }; assertFalse(d.control) }
+
+    @Test fun decolaEPairaAUmMetroEMeio() {
+        val d = Fake(); val a = AutoFlight(d)
+        assertNull(a.lift(d.now, limits))
+        assertTrue(run(a, d, 60))
+        assertEquals(AutoPhase.IDLE, a.status.phase); assertTrue(a.status.message!!, a.status.message!!.startsWith("Pairando"))
+        settle(a, d, 20)
+        assertFalse(d.control); assertEquals(0, d.photos); assertEquals(0, d.goHomeCalls); assertEquals(0, d.sentWithoutControl)
+        assertTrue("altura ${d.h}", d.h in 1.35..1.8); assertTrue(abs(d.vz) < 0.05)
+        assertEquals("O drone já está no ar", a.lift(d.now, limits))
+        // Depois de pairar, a missão começa normalmente.
+        assertNull(a.start(job(plan), d.now, limits)); assertFalse(a.status.lift)
+    }
+
+    @Test fun decolagemInterrompida() {
+        val d = Fake(); val a = AutoFlight(d); a.lift(d.now, limits); settle(a, d, 1); a.pause()
+        assertTrue(d.stopped); assertFalse(a.status.phase.active)
+        val e = Fake(); val b = AutoFlight(e); b.lift(e.now, limits); run(b, e, 30) { b.status.phase == AutoPhase.HANDOVER || !b.status.phase.active }
+        if (b.status.phase.active) { e.state.value = e.state.value.copy(stick = 0.5); b.tick(e.now, limits); assertFalse(b.status.phase.active) }
+        settle(b, e, 5); assertFalse(e.control)
+        val g = Fake(); g.refuseControl = "ocupado"; val c = AutoFlight(g); c.lift(g.now, limits); assertTrue(run(c, g, 30)); assertEquals(0, g.goHomeCalls)
+        val x = Fake(); x.state.value = x.state.value.copy(satellites = 5); assertTrue(AutoFlight(x).lift(x.now, limits) != null); assertFalse(x.taking)
+    }
 
     @Test fun naoComecaSemCondicoes() {
         fun blocked(change: DroneState.() -> DroneState): String { val d = Fake(); d.state.value = d.state.value.change(); val a = AutoFlight(d); val e = a.start(job(plan), d.now, limits); assertEquals(AutoPhase.IDLE, a.status.phase); assertFalse(d.taking || d.control); return e!! }

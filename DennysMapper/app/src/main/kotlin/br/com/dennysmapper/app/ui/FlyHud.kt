@@ -30,6 +30,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
@@ -43,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import br.com.dennysmapper.app.R
 import br.com.dennysmapper.app.UiState
+import br.com.dennysmapper.app.Wind
 import br.com.dennysmapper.app.clock
 import br.com.dennysmapper.app.flightStatus
 import br.com.dennysmapper.app.modeLetter
@@ -141,9 +144,34 @@ private fun SignalBars(percent: Int?) = Canvas(Modifier.size(22.dp, 16.dp)) {
     }
 }
 
+/** A ponta da seta mostra para onde o vento vai, com a frente do drone para cima, como na bússola. */
+@Composable
+private fun WindRow(w: Wind, d: DroneState) = Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    val color = when (d.windLevel) { 2 -> Danger; 1 -> Amber; else -> Ink }
+    val heading = d.headingDeg
+    if (w.weak) HudText("Vento fraco")
+    else {
+        if (heading != null) androidx.compose.foundation.Canvas(Modifier.size(24.dp).semantics { contentDescription = "Vento de ${w.fromLabel}" }) {
+            rotate((w.fromDeg + 180 - heading).toFloat()) {
+                val x = size.width / 2; val h = size.height; val a = h * 0.3f
+                listOf(Color(0xB3000000) to h * 0.24f, color to h * 0.13f).forEach { (c, wide) ->
+                    drawLine(c, Offset(x, h * 0.95f), Offset(x, h * 0.08f), wide, StrokeCap.Round)
+                    drawLine(c, Offset(x - a, h * 0.08f + a), Offset(x, h * 0.08f), wide, StrokeCap.Round)
+                    drawLine(c, Offset(x + a, h * 0.08f + a), Offset(x, h * 0.08f), wide, StrokeCap.Round)
+                }
+            }
+        }
+        HudText("${w.kmh} km/h", big = true, color = color)
+        HudText("de ${w.fromLabel}", color = color)
+    }
+    val note = listOfNotNull("estimado".takeIf { w.estimated && !w.weak }, "há ${if (w.ageS < 60) "${w.ageS} s" else "${w.ageS / 60} min"}".takeIf { w.ageS >= 5 }).joinToString(" · ")
+    if (note.isNotEmpty()) Text(note, color = Ink, style = hud(MaterialTheme.typography.labelSmall))
+}
+
 /** Altura e distância, cada uma com a sua velocidade. */
 @Composable
-fun FlightReadout(d: DroneState, here: GeoPoint?, home: GeoPoint?) = Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+fun FlightReadout(d: DroneState, here: GeoPoint?, home: GeoPoint?, wind: Wind?) = Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    if (wind != null) WindRow(wind, d)
     val away = if (home != null && here != null) "${num(Measure.distanceM(home, here), 0)} m" else "—"
     // Sem isto, um drone parado mostraria "-0,0".
     val climb = d.verticalSpeed?.let { if (abs(it) < 0.05) 0.0 else it }
@@ -326,4 +354,14 @@ fun RecordingPill(d: DroneState, s: UiState) {
         Box(Modifier.size(11.dp).clip(CircleShape).background(if (d.recording) Danger else Amber))
         Text(clock(s.recBase + here) + if (s.recPaused) " pausado" else "", color = Ink, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
     }
+}
+
+/** Descer onde está é a única ordem daqui que pode pousar em lugar ruim: por isso o vermelho. */
+@Composable
+fun LandButton(onClick: () -> Unit) = Row(
+    Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFFC62828)).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp),
+    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically,
+) {
+    Icon(painterResource(R.drawable.dennys_alert), contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+    Text("Pousar aqui", color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
 }

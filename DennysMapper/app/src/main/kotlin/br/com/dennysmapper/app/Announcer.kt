@@ -60,10 +60,10 @@ class Announcer {
         if (auto.phase != was.phase) when (auto.phase) {
             AutoPhase.TAKEOFF -> { half = false; say(Sound.FLIGHT, "Decolando") }
             AutoPhase.HANDOVER -> half = false
-            AutoPhase.FLYING -> say(Sound.MISSION, "Missão iniciada", true)
+            AutoPhase.FLYING -> if (!auto.lift) say(Sound.MISSION, "Missão iniciada", true)
             AutoPhase.PAUSED -> say(Sound.MISSION, if (auto.returning || auto.message.orEmpty().contains("oltando para casa")) "Missão pausada" else "Missão pausada. ${auto.message.orEmpty().lineSequence().first()}", true)
             AutoPhase.DONE -> say(Sound.MISSION, "Missão concluída. ${auto.photos} fotos", true)
-            AutoPhase.IDLE -> Unit
+            AutoPhase.IDLE -> if (was.lift) auto.message?.let { say(Sound.FLIGHT, it, true) }
         }
         if (auto.phase == AutoPhase.FLYING && !half && auto.total >= 10 && auto.photos * 2 >= auto.total) { half = true; say(Sound.PROGRESS, "Metade da missão concluída") }
 

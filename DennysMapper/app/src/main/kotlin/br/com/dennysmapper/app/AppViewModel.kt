@@ -78,6 +78,7 @@ data class UiState(
     /** Dono da área que está sendo desenhada, quando o desenho começou no cadastro: cliente e propriedade. */
     val owner: Pair<String, String>? = null,
     val dial: DialStyle = DialStyle.HORIZON,
+    val wind: Wind? = null,
     /** Segundos das partes já gravadas, quando a gravação foi pausada. */
     val recBase: Int = 0,
     val recPaused: Boolean = false,
@@ -148,6 +149,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     @Volatile private var recording: FlightRecord? = null
     private var recordSaved = 0
     private val gestures = ButtonGestures()
+    private val windMeter = WindMeter()
 
     init {
         _state.update {
@@ -186,7 +188,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             while (isActive) {
                 autoTick()
                 // Voz e botões são acessórios: uma falha neles não pode derrubar o app nem o voo.
-                try { announce(); buttons() } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; say("Falha nos avisos: ${e.message}") }
+                try { announce(); buttons(); wind() } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; say("Falha nos avisos: ${e.message}") }
                 delay(100)
             }
         }
@@ -465,6 +467,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun pauseAuto() = auto.pause()
 
+    /** Avisa o que falta para decolar. Devolve true se pode. */
+    fun canLift(): Boolean { val why = auto.liftObstacles(drone.state.value, limits(_state.value), SystemClock.elapsedRealtime()).firstOrNull() ?: return true; say("Ainda não dá para decolar: $why"); return false }
+
+    /** Só é chamado depois de o piloto arrastar o dedo. */
+    fun lift() { stopGuide(); auto.lift(SystemClock.elapsedRealtime(), limits(_state.value))?.let { say(it) } }
+
     fun returnHome() {
         if (auto.status.phase.active) auto.returnHome() else command("Retorno iniciado") { startReturnHome(it) }
     }
@@ -485,12 +493,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
 
+    private fun wind() { val w = windMeter.update(drone.state.value, SystemClock.elapsedRealtime()); if (w != _state.value.wind) _state.update { it.copy(wind = w) } }
+
     private fun autoTick() {
         val s = _state.value
         try { auto.tick(SystemClock.elapsedRealtime(), limits(s)) } catch (e: Exception) { auto.pause("Erro no voo automático: ${e.message}") }
         val now = auto.status
         if (now == s.auto) return
         if (now.phase != s.auto.phase || now.message != s.auto.message) journal.add("Missão", "${now.phase.name} ${now.step} fotos=${now.photos}/${now.total} recusadas=${now.photoFailures} ${now.message.orEmpty()}")
+        // Sem missão, o que aconteceu na decolagem aparece como aviso.
+        if (now.phase == AutoPhase.IDLE && now.message != null && (now.message != s.auto.message || now.revision != s.auto.revision)) say(now.message)
         val base = flying
         if (base != null && now.revision != savedRevision) {
             savedRevision = now.revision

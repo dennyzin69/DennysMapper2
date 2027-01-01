@@ -151,6 +151,7 @@ interface DroneLink {
     fun startReturnHome(done: CommandResult)
     fun stopReturnHome(done: CommandResult)
     fun takeOff(done: CommandResult)
+    fun stopTakeOff(done: CommandResult) = done("Não disponível")
     fun startLanding(done: CommandResult) = done("Pouso não disponível")
     fun stopLanding(done: CommandResult) = done("Pouso não disponível")
     fun confirmLanding(done: CommandResult) = done("Pouso não disponível")

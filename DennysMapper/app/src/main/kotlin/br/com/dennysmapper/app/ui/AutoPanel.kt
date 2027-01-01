@@ -24,7 +24,7 @@ fun AutoPanel(vm: AppViewModel, s: UiState, d: DroneState, toPlans: () -> Unit, 
     val plan = s.plan
     val started = s.session != null
     Title(s.area?.name?.let { "Voo automático · $it" } ?: "Voo automático")
-    a.message?.let { Text(it, color = if (a.phase == AutoPhase.DONE) Mint else Amber, modifier = Modifier.padding(top = 6.dp)) }
+    if (a.phase != AutoPhase.IDLE) a.message?.let { Text(it, color = if (a.phase == AutoPhase.DONE) Mint else Amber, modifier = Modifier.padding(top = 6.dp)) }
     if (a.phase.active) {
         Text(a.step, color = Ink, modifier = Modifier.padding(top = 6.dp))
         LinearProgressIndicator(progress = { if (a.total == 0) 0f else (a.photos.toFloat() / a.total).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp))

@@ -311,6 +311,8 @@ object DjiLink : DroneLink {
 
     override fun takeOff(done: CommandResult) = ready(done) { act(FlightControllerKey.KeyStartTakeoff, null, done) }
 
+    override fun stopTakeOff(done: CommandResult) = ready(done) { act(FlightControllerKey.KeyStopTakeoff, null, done) }
+
     override fun takeControl(done: CommandResult) = ready(done) {
         VirtualStickManager.getInstance().enableVirtualStick(simple(done) {
             VirtualStickManager.getInstance().setVirtualStickAdvancedModeEnabled(true)

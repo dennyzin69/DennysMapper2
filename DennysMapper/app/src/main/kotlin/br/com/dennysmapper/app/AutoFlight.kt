@@ -31,6 +31,8 @@ data class AutoStatus(
     val total: Int = 0,
     val photoFailures: Int = 0,
     val returning: Boolean = false,
+    /** Só decolar e pairar, sem missão. */
+    val lift: Boolean = false,
     /** Cresce a cada foto ou parada: sinal para salvar o progresso. */
     val revision: Int = 0,
 )
@@ -110,9 +112,37 @@ class AutoFlight(private val drone: DroneLink) {
         return null
     }
 
+    /** Motivos para não decolar. Vazio = pode decolar. */
+    fun liftObstacles(d: DroneState, limits: SafetyLimits, now: Long): List<String> {
+        val out = SafetyGate.beforeStart(d.telemetry(now), MissionEnvelope(LIFT_M, 0.0), limits.copy(maxTelemetryAgeMs = 3000), pilotConfirmed = true).map { it.message }.toMutableList()
+        if (d.flying != false) out += if (d.flying == true) "O drone já está no ar" else "Faltam dados de voo do drone"
+        if (d.verticalSpeed == null) out += "Faltam dados de voo do drone"
+        if (d.compassError) out += "Erro na bússola do drone"
+        if (d.simulatorUsed && !d.simulator) out += "O simulador foi usado: desligue e ligue o drone e feche e abra o app"
+        if (d.stick > STICK) out += "Solte os manches do controle"
+        return out.distinct()
+    }
+
+    /** Decola, completa a subida até 1,5 m e devolve o comando, com o drone pairando. */
+    @Synchronized
+    fun lift(now: Long, limits: SafetyLimits): String? {
+        if (status.phase.active) return "A missão está em andamento"
+        liftObstacles(drone.state.value, limits, now).firstOrNull()?.let { return it }
+        job = null; pilot = null; flown.clear(); taken.clear(); granted = false; asked = 0; last = now; goHomeAfter = false; releaseTries = 0
+        token++
+        status = AutoStatus(revision = status.revision + 1, lift = true)
+        phase(AutoPhase.TAKEOFF, now, "Decolando")
+        drone.takeOff(guard(token) { e -> if (e != null) stop("O drone recusou a decolagem: $e") })
+        return null
+    }
+
     /** Para no ar e devolve o comando ao piloto. */
     @Synchronized
-    fun pause(why: String = "Missão pausada") { if (status.phase.active) stop(why) }
+    fun pause(why: String = "Missão pausada") {
+        if (!status.phase.active) return
+        if (status.phase == AutoPhase.TAKEOFF) drone.stopTakeOff {}
+        stop(if (status.lift) "Subida interrompida. O comando é seu" else why)
+    }
 
     @Synchronized
     fun returnHome() { if (status.phase.active) stop("Missão pausada. Voltando para casa", home = true) }
@@ -154,7 +184,7 @@ class AutoFlight(private val drone: DroneLink) {
     private fun stop(why: String, home: Boolean = false, done: Boolean = false) {
         val hadControl = granted || status.phase == AutoPhase.HANDOVER || status.phase == AutoPhase.FLYING
         token++
-        status = status.copy(phase = if (done) AutoPhase.DONE else AutoPhase.PAUSED, step = "", message = why, returning = false, revision = status.revision + 1)
+        status = status.copy(phase = if (status.lift) AutoPhase.IDLE else if (done) AutoPhase.DONE else AutoPhase.PAUSED, lift = false, step = "", message = why, returning = false, revision = status.revision + 1)
         goHomeAfter = home
         releaseTries = 0
         if (hadControl) { if (drone.state.value.appInControl == true) runCatching { drone.send(StickCommand(0.0, 0.0, 0.0, 0.0)) }; release() } else goHome()
@@ -183,7 +213,8 @@ class AutoFlight(private val drone: DroneLink) {
         val dt = ((now - last) / 1000.0).coerceIn(0.0, 0.5)
         last = now
         if (!status.phase.active) return afterStop(d, now)
-        val j = job ?: return
+        val j = job
+        if (j == null && !status.lift) return
 
         // ---- Motivos para parar, do mais grave ao menos grave ----
         if (!d.aircraftConnected) return stop("Conexão perdida. O drone segue a ação de perda de sinal configurada nele")
@@ -195,30 +226,44 @@ class AutoFlight(private val drone: DroneLink) {
         val home = point(d.homeLat, d.homeLon)
         val bad = SafetyGate.inFlight(d.telemetry(now), if (here != null && home != null) distance(here, home) else null, loose)
         if (status.phase != AutoPhase.TAKEOFF && bad.isNotEmpty()) {
-            return if (bad == setOf(Blocker.LOW_BATTERY)) stop("Bateria em ${d.batteryPercent ?: "?"}%: voltando para casa. Troque a bateria e toque em Continuar", home = true)
+            return if (bad == setOf(Blocker.LOW_BATTERY) && !status.lift) stop("Bateria em ${d.batteryPercent ?: "?"}%: voltando para casa. Troque a bateria e toque em Continuar", home = true)
             else stop(bad.joinToString(". ") { it.message })
         }
 
         when (status.phase) {
             AutoPhase.TAKEOFF -> {
                 val hovering = d.flying == true && (d.heightM ?: 0.0) > 0.8 && abs(d.verticalSpeed ?: 9.0) < 0.3
-                if (hovering && now - since > 2000) handover(now)
+                if (hovering && now - since > 2000) { if (status.lift && d.heightM!! >= LIFT_M - 0.05) lifted(d) else handover(now) }
                 else if (now - since > 25_000) stop("A decolagem não terminou")
             }
             AutoPhase.HANDOVER -> {
                 val waited = now - since
                 if (granted) drone.send(StickCommand(0.0, 0.0, 0.0, 0.0))
                 when {
-                    granted && d.appInControl == true && (d.appMode == true || waited > 3000) -> phase(AutoPhase.FLYING, now, PilotPhase.CLIMB.label)
+                    granted && d.appInControl == true && (d.appMode == true || waited > 3000) -> phase(AutoPhase.FLYING, now, if (status.lift) "Subindo a 1,5 m" else PilotPhase.CLIMB.label)
                     // Logo após a decolagem o primeiro pedido às vezes não vale, mesmo aceito.
                     waited > 1500 && asked < 2 -> ask()
                     waited > 9000 -> stop("O drone não entregou o comando ao app${reason(d)}.\nEnvie isto ao Claude: aceito=$granted, ligado=${d.appInControl}, dono=${d.controlOwner}, modo=${d.flightMode}, motivo=${d.controlReason}")
                 }
             }
-            AutoPhase.FLYING -> fly(j, d, here, now, dt)
+            AutoPhase.FLYING -> if (j != null) fly(j, d, here, now, dt) else rise(d, now)
             else -> Unit
         }
     }
+
+    /** A DJI termina a decolagem perto de 1,2 m; o resto é subida lenta, só na vertical. */
+    private fun rise(d: DroneState, now: Long) {
+        val h = d.heightM ?: return stop("Faltam dados de voo do drone")
+        when {
+            d.appInControl != true -> stop("O comando voltou para o controle${reason(d)}")
+            d.flying != true -> stop("O drone pousou")
+            h >= LIFT_M - 0.05 -> lifted(d)
+            now - since > 6000 -> stop("O drone está pairando a ${"%.1f".format(h)} m: a subida até 1,5 m não terminou")
+            else -> drone.send(StickCommand(0.0, 0.0, 0.3, 0.0))
+        }
+    }
+
+    private fun lifted(d: DroneState) = stop("Pairando a ${"%.1f".format(d.heightM)} m. O comando é seu")
 
     private fun fly(j: AutoJob, d: DroneState, here: GeoPoint?, now: Long, dt: Double) {
         if (d.appInControl != true) return stop("O comando voltou para o controle${reason(d)}")
@@ -300,5 +345,5 @@ class AutoFlight(private val drone: DroneLink) {
     private fun point(lat: Double?, lon: Double?) = if (lat != null && lon != null) GeoPoint(lat, lon) else null
     private fun distance(a: GeoPoint, b: GeoPoint) = runCatching { Measure.distanceM(a, b) }.getOrDefault(Double.MAX_VALUE)
 
-    companion object { private const val STICK = 0.15 }
+    companion object { private const val STICK = 0.15; const val LIFT_M = 1.5 }
 }

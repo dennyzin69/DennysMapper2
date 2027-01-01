@@ -222,5 +222,5 @@ private fun Logo(size: Int) = Image(painterResource(R.drawable.dennys_logo), con
 private fun HomeCard(title: String, detail: String, @DrawableRes icon: Int, modifier: Modifier, onClick: () -> Unit) = Glass(modifier.clickable(onClick = onClick), padding = 16.dp) {
     Icon(painterResource(icon), contentDescription = null, tint = Mint, modifier = Modifier.size(34.dp))
     Text(title, style = MaterialTheme.typography.titleMedium, color = Ink, modifier = Modifier.padding(top = 10.dp), maxLines = 1)
-    Text(detail, color = Soft, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+    Text(detail, color = Soft, style = MaterialTheme.typography.bodySmall, minLines = 2, maxLines = 2)
 }
