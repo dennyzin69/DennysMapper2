@@ -57,6 +57,25 @@ class ToolsTest {
         assertEquals(listOf("Motores desligados"), v.update(DroneState(aircraftConnected = true, motorsOn = false), AutoStatus(), 300).phrases.map { it.text })
     }
 
+    @Test fun backupVaiEVolta() {
+        val m = mapOf("areas.geojson" to "a".toByteArray(), "trajeto.txt" to "1,2".toByteArray())
+        val r = Backup.unpack(Backup.pack(m, "1.0")); assertEquals(m.keys, r.keys); assertEquals("1,2", String(r["trajeto.txt"]!!))
+        assertTrue(runCatching { Backup.unpack("lixo".toByteArray()) }.isFailure)
+    }
+
+    @Test fun pontoNaHora() {
+        val now = Fix(10_000, -3.0, -38.0, 20.0)
+        assertEquals(now, steadyFix(emptyList(), now))
+        // Junto e recente entra na média; antigo ou de outro lugar, não.
+        val r = steadyFix(listOf(Fix(9_500, -3.000002, -38.0, 20.0), Fix(5_000, -3.000002, -38.0, 20.0), Fix(9_900, -3.0005, -38.0, 20.0)), now)
+        assertEquals(-3.000001, r.lat, 1e-9)
+    }
+
+    @Test fun linhaDoVooVaiEVolta() {
+        val t = listOf(GeoPoint(-3.1234567, -38.5), GeoPoint(-3.2, -38.6))
+        assertEquals(t, decodeTrack(encodeTrack(t))); assertEquals(t.take(1), decodeTrack("-3.1234567,-38.5\nlixo\n-3.2".toByteArray())); assertEquals(emptyList<GeoPoint>(), decodeTrack(encodeTrack(emptyList())))
+    }
+
     @Test fun situacaoDoVoo() {
         val d = DroneState(aircraftConnected = true, controllerConnected = true)
         assertEquals("Conecte o controle", flightStatus(DroneState(), AutoStatus())); assertEquals("Em voo", flightStatus(d.copy(flying = true), AutoStatus()))

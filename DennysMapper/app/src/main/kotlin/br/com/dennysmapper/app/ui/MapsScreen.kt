@@ -24,6 +24,7 @@ import br.com.dennysmapper.geo.GeoPoint
 import br.com.dennysmapper.geo.Measure
 import br.com.dennysmapper.gis.GisFormat
 
+private const val FLIGHT = "Linha do voo"
 private enum class Sheet { NONE, AREA, OFFLINE, EXPORT }
 
 @Composable
@@ -33,10 +34,11 @@ fun MapsScreen(vm: AppViewModel, s: UiState, toMissions: () -> Unit) {
     var sheet by rememberSaveable { mutableStateOf(Sheet.NONE) }
     var picked by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var fresh by rememberSaveable { mutableStateOf(false) }
+    var askClear by remember { mutableStateOf(false) }
     val editor = s.editor
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importFile(it) } }
 
-    LaunchedEffect(handle.map, s.selectedId) { if (editor == null) s.area?.let { handle.fit(it.polygon.outer) } }
+    LaunchedEffect(handle.map, s.selectedId) { if (editor == null) (s.area?.polygon?.outer ?: s.track.takeIf { it.size > 1 })?.let { handle.fit(it) } }
 
     // Estado do gesto: o primeiro movimento grava no histórico; os demais só atualizam.
     val actions = remember(editor == null) {
@@ -78,9 +80,9 @@ fun MapsScreen(vm: AppViewModel, s: UiState, toMissions: () -> Unit) {
     }
 
     PanelLayout(main = {
-        MapCanvas(handle, base, s.customTiles, s.areas, s.selectedId, null, Modifier.fillMaxSize(), editor = editor, editingId = s.editingId, picked = picked, draw = actions, phone = s.phone,
+        MapCanvas(handle, base, s.customTiles, s.areas, s.selectedId, null, Modifier.fillMaxSize(), editor = editor, editingId = s.editingId, picked = picked, track = s.track, draw = actions, phone = s.phone,
             onTap = { p -> vm.select(s.areas.lastOrNull { contains(it.polygon.outer, p) }?.id) })
-        MapButtons(vm, s, base, { base = it }, listOf("Controle" to s.phone?.point, "Talhão" to s.area?.polygon?.outer?.firstOrNull()), Modifier.align(Alignment.TopEnd).padding(8.dp)) { _, p -> handle.fit(listOf(p)) }
+        MapButtons(vm, s, base, { base = it }, listOf("Controle" to s.phone?.point, "Talhão" to s.area?.polygon?.outer?.firstOrNull(), FLIGHT to s.track.lastOrNull()), Modifier.align(Alignment.TopEnd).padding(8.dp)) { label, p -> handle.fit(if (label == FLIGHT) s.track else listOf(p)) }
     }) {
         if (editor != null) {
             DrawingInfo(s, picked)
@@ -117,8 +119,17 @@ fun MapsScreen(vm: AppViewModel, s: UiState, toMissions: () -> Unit) {
                 }
             } ?: Text("Toque num talhão do mapa para ver os dados dele.", color = Soft)
         }
+        if (editor == null && s.track.isNotEmpty()) GlassButton("Apagar linha do voo", Modifier.fillMaxWidth()) { askClear = true }
         if (editor == null) GlassButton("Baixar para usar offline", Modifier.fillMaxWidth()) { sheet = Sheet.OFFLINE }
     }
+
+    if (askClear) AlertDialog(
+        onDismissRequest = { askClear = false },
+        title = { Text("Apagar a linha do voo?") },
+        text = { Text("A linha rosa por onde o drone passou some do mapa. Talhões e missões continuam.") },
+        confirmButton = { TextButton({ askClear = false; vm.clearTrack() }) { Text("Apagar") } },
+        dismissButton = { TextButton({ askClear = false }) { Text("Cancelar") } },
+    )
 
     when (sheet) {
         Sheet.AREA -> s.area?.let { AreaSheet(vm, s, it, fresh, { if (fresh) { fresh = false; toMissions() } }) { sheet = Sheet.NONE } }

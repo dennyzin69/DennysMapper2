@@ -25,6 +25,8 @@ data class PilotStep(
     val total: Int = 0,
     val fault: String? = null,
     val turning: Boolean = false,
+    /** Lugar da linha previsto para a foto. */
+    val photoAt: GeoPoint? = null,
 )
 
 /**
@@ -69,6 +71,7 @@ class MissionPilot(
     }
     private val shots = ArrayList<Vec2>()
     private val finished = ArrayList<Pair<Vec2, Vec2>>()
+    private var lastSpot: Vec2? = null
 
     /** Trechos de linha já fotografados, incluindo o da linha atual. */
     fun flown(): List<Pair<GeoPoint, GeoPoint>> =
@@ -153,7 +156,9 @@ class MissionPilot(
 
         if (surveying && nextPhoto <= len + 1e-6 && along >= nextPhoto - PHOTO_LEAD) {
             photo = true
-            shots += start!! + leg * (if (len == 0.0) 0.0 else (nextPhoto / len).coerceAtMost(1.0))
+            val spot = start!! + leg * (if (len == 0.0) 0.0 else (nextPhoto / len).coerceAtMost(1.0))
+            shots += spot
+            lastSpot = spot
             nextPhoto += photoStep.coerceAtLeast(0.5)
         }
 
@@ -206,7 +211,7 @@ class MissionPilot(
 
     private fun reset() { bestDistance = Double.MAX_VALUE; stalledS = 0.0; wrongWayS = 0.0 }
     private fun fail(why: String): PilotStep { phase = PilotPhase.FAULT; fault = why; return out(PilotCommand.HOVER) }
-    private fun out(c: PilotCommand, photo: Boolean = false) = PilotStep(c, phase, photo, target, points.size, fault)
+    private fun out(c: PilotCommand, photo: Boolean = false) = PilotStep(c, phase, photo, target, points.size, fault, photoAt = lastSpot?.takeIf { photo }?.let { frame.toGeo(it, heightM) })
 
     companion object {
         const val MAX_UP = 3.0

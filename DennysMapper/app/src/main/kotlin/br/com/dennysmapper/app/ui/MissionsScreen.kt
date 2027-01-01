@@ -25,7 +25,7 @@ fun MissionsScreen(vm: AppViewModel, s: UiState, go: (Screen) -> Unit) {
     val handle = remember { MapHandle() }
     LaunchedEffect(handle.map, area?.id, area?.polygon) { handle.fit(area?.polygon?.outer ?: s.areas.flatMap { it.polygon.outer }, 60) }
     PanelLayout(main = {
-        MapCanvas(handle, base, s.customTiles, if (area == null) s.areas else listOf(area), area?.id, s.plan, Modifier.fillMaxSize(), coverage = s.coverage, phone = s.phone, done = s.done)
+        MapCanvas(handle, base, s.customTiles, if (area == null) s.areas else listOf(area), area?.id, s.plan, Modifier.fillMaxSize(), coverage = s.gaps ?: s.coverage, phone = s.phone, done = s.done)
         MapButtons(vm, s, base, { base = it }, listOf("Controle" to s.phone?.point), Modifier.align(Alignment.TopEnd).padding(8.dp)) { _, p -> handle.fit(listOf(p)) }
     }) {
         if (area == null) Glass(Modifier.fillMaxWidth()) {
@@ -48,6 +48,7 @@ fun MissionsScreen(vm: AppViewModel, s: UiState, go: (Screen) -> Unit) {
             }
             GlassButton("Ir para o voo", Modifier.fillMaxWidth(), enabled = s.plan != null) { go(Screen.FLY) }
             s.plan?.let { Results(it) }
+            RecordsPanel(vm, s, onlyLast = false)
             CoveragePanel(vm, s)
             Fields(s.form, vm::edit)
             s.plan?.let { AutonomyPanel(s.form, it, vm::edit) }

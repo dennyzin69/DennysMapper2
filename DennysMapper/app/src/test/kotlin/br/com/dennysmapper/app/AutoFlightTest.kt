@@ -58,7 +58,8 @@ class AutoFlightTest {
         override fun setCamera(setting: CameraSetting, value: String, done: CommandResult) = done(null)
         override fun calibrateCompass(start: Boolean, done: CommandResult) = done(null)
         override fun calibrateImu(done: CommandResult) = done(null)
-        override fun shoot(done: CommandResult) { if (refusePhotos) done("cartão cheio") else { photos++; done(null) } }
+        var refuseFrom = -1; var refuseTo = -1; private var calls = 0
+        override fun shoot(done: CommandResult) { calls++; if (refusePhotos || calls in refuseFrom..refuseTo) done("cartão cheio") else { photos++; done(null) } }
         override fun startSimulator(lat: Double, lon: Double, done: CommandResult) = done(null)
         override fun stopSimulator(done: CommandResult) = done(null)
         override fun attachVideo(surface: Any, width: Int, height: Int) = Unit
@@ -86,6 +87,41 @@ class AutoFlightTest {
     }
 
     /** Bateria acaba, volta, troca, continua. Repete até terminar, gravando e lendo o arquivo a cada parada. */
+    private fun record(a: AutoFlight, planned: Int) = FlightRecord("v", Area("T", area), form, 1, 2, planned, a.status.photoFailures, true, a.shots())
+
+    @Test fun conferenciaDasFotos() {
+        val d = Fake(); val a = AutoFlight(d)
+        assertNull(a.start(job(plan), d.now, limits)); run(a, d)
+        assertEquals(AutoPhase.DONE, a.status.phase)
+        val r = record(a, plan.photoCount)
+        assertEquals(a.status.photos, r.shots.size)
+        val c = r.check()
+        assertEquals(0, c.gaps.size); assertTrue("${c.seen} ${c.expected}", kotlin.math.abs(c.seen - c.expected) < 0.03)
+        // Perder o fim do voo aparece como falha, e o conserto cobre só isso.
+        val cut = r.copy(shots = r.shots.take(r.shots.size * 2 / 3))
+        val k = cut.check()
+        assertTrue(k.gapsHa > 0.2)
+        val fix = cut.repair().plan()
+        assertTrue("${fix.photoCount} de ${plan.photoCount}", fix.photoCount in 1..plan.photoCount * 2 / 3)
+        val (x, y) = fix.blocks.flatMap { it.photos } to cut.shots
+        val all = cut.copy(shots = y + x.map { Shot(it, 50.0, fix.azimuthDeg, it, 0) })
+        assertEquals(0, all.check().gaps.size)
+    }
+
+    @Test fun fotosRecusadasNoMeioDaLinha() {
+        val d = Fake(); val a = AutoFlight(d)
+        d.refuseFrom = 12; d.refuseTo = 15 // duas fotos, com a nova tentativa de cada
+        assertNull(a.start(job(plan), d.now, limits)); run(a, d)
+        assertEquals(AutoPhase.DONE, a.status.phase); assertEquals(2, a.status.photoFailures)
+        val r = record(a, plan.photoCount)
+        assertEquals(a.status.photos, r.shots.size)
+        val fix = r.repair().plan()
+        assertTrue("${fix.photoCount}", fix.photoCount in 2..8)
+        val back = RecordCodec.decode(RecordCodec.encode(listOf(r)))[0]
+        assertEquals(r.shots.size, back.shots.size); assertEquals(r.form, back.form); assertEquals(r.planned, back.planned); assertTrue(back.finished)
+        assertEquals(r.shots[3].headingDeg, back.shots[3].headingDeg, 1e-9); assertEquals(r.check().gaps.size, back.check().gaps.size)
+    }
+
     @Test fun trocaDeBateriaEContinua() {
         var session = Session(Area("A", area), form, plan.azimuthDeg, plan.lineSpacingM, emptyList(), plan.paths())
         var flights = 0; var photos = 0

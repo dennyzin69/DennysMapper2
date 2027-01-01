@@ -1,4 +1,4 @@
-# Arquitetura (versão 0.9.1)
+# Arquitetura (versão 0.10.0)
 
 ```
 :app ─┬─ :core:planner ─── :core:geo
@@ -43,9 +43,9 @@ O Mini 3 informa o dono do comando como UNKNOWN mesmo depois de entregá-lo (iss
 | Satélite, ruas, terreno, regiões offline, aviso de erro | Corrigido na 0.4.0 | `OfflineMaps`, `MapCanvas` |
 | SDK da DJI: registro, telemetria, vídeo, câmera, gimbal, retorno | Escrito. **Falta testar com o Mini 3** | `:drone:dji` |
 | Navegação assistida | Pronta, falta testar em campo | `RouteGuide` |
-| Qualidade das fotos, registro por foto (CSV) | Não iniciado | |
-| Recuperação de missão, relatório PDF | Não iniciado | |
-| Comparação e GeoTIFF, backup, exportação em lote | Não iniciado | |
+| Conferência da cobertura real, voo só das falhas | Novo na 0.10.0, testado só em simulação no computador | `Records`, `Coverage.compare` |
+| Relatório PDF e cópia de segurança | Novo na 0.10.0, falta ver no aparelho | `Report`, `Backup` |
+| Foco e nitidez das fotos, CSV, comparação, GeoTIFF, exportação em lote | Não iniciado | |
 | Voo automático por Virtual Stick | Voou no Mini 3 na 0.5.2; o giro no fim da linha (0.6.0) só em simulação | `MissionPilot`, `AutoFlight` |
 | Troca de bateria e replanejamento parcial | Pronto, testado só em simulação no computador | `Session`, `SurveyPlanner` |
 | Pontos coletados com o drone | Pronto, falta testar em campo | `Spot`, `PointsScreen` |

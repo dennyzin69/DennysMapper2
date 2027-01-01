@@ -194,4 +194,11 @@ class SafeFile(private val file: File) {
     }
 }
 
+/** Trajeto do voo em texto, um ponto por linha. Linha estragada é ignorada. */
+fun encodeTrack(track: List<GeoPoint>) = track.joinToString("\n") { "${it.lat},${it.lon}" }.toByteArray()
+fun decodeTrack(bytes: ByteArray): List<GeoPoint> = String(bytes).lines().mapNotNull { l ->
+    val v = l.split(",").mapNotNull { it.toDoubleOrNull() }
+    if (v.size == 2 && v[0] in -90.0..90.0 && v[1] in -180.0..180.0) GeoPoint(v[0], v[1]) else null
+}
+
 fun SurveyPlan.route(): List<GeoPoint> = blocks.flatMap { b -> b.waypoints.map { it.point } }

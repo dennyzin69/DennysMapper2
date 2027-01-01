@@ -136,6 +136,9 @@ fun MapCanvas(
     val latestTap by rememberUpdatedState(onTap)
     var style by remember { mutableStateOf<Style?>(null) }
     var close by remember { mutableStateOf(false) }
+    // O aviso some sozinho: por cima do talhão, atrapalharia o desenho.
+    var told by remember { mutableStateOf(false) }
+    LaunchedEffect(close) { if (close) { delay(6_000); told = true } }
     val view = remember {
         MapLibre.getInstance(context)
         // TextureView: permite cantos arredondados e a janela flutuante sobre o vídeo.
@@ -171,8 +174,8 @@ fun MapCanvas(
             // Embaixo ficam a janela pequena, a bússola e o botão do painel.
             m.uiSettings.attributionGravity = Gravity.TOP or Gravity.START
             m.uiSettings.compassGravity = Gravity.TOP or Gravity.START
-            m.uiSettings.setAttributionMargins((6 * density).toInt(), (48 * density).toInt(), 0, 0)
-            m.uiSettings.setCompassMargins((8 * density).toInt(), (84 * density).toInt(), 0, 0)
+            m.uiSettings.setAttributionMargins((6 * density).toInt(), (72 * density).toInt(), 0, 0)
+            m.uiSettings.setCompassMargins((8 * density).toInt(), (104 * density).toInt(), 0, 0)
             m.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(-14.2, -51.9), 3.4))
             m.addOnCameraMoveStartedListener { why -> if (why == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) handle.following = false }
             m.addOnMapClickListener { p ->
@@ -244,12 +247,14 @@ fun MapCanvas(
 
     fun put(source: String, features: List<Feature>) { style?.takeIf { it.isFullyLoaded }?.getSourceAs<GeoJsonSource>(source)?.setGeoJson(json(features)) }
 
-    LaunchedEffect(style, areas, selectedId, editingId) {
+    // Em voo o nome do talhão cobriria a rota e o drone.
+    val inFlight = drone?.flying == true
+    LaunchedEffect(style, areas, selectedId, editingId, inFlight) {
         val s = style ?: return@LaunchedEffect
         val shown = areas.filter { it.id != editingId }
         put("dm-areas", shown.map { Feature(Geometry.Polygon(it.polygon), null, mapOf("cor" to it.color, "larg" to if (it.id == selectedId) 3.5 else 1.8, "opac" to if (it.id == selectedId) 0.28 else 0.14)) })
         // Rótulos viram imagem: assim aparecem offline, sem baixar fontes.
-        put("dm-rotulos", shown.take(300).map { a ->
+        put("dm-rotulos", (if (inFlight) emptyList() else shown.take(300)).map { a ->
             val image = "rotulo-${a.id}-${a.name.hashCode()}-${a.polygon.hashCode()}"
             if (s.isFullyLoaded) s.addImage(image, label(a.name, "${num(Measure.hectares(a.polygon), 2)} ha", density))
             Feature(Geometry.Point(Measure.centroid(a.polygon)), null, mapOf("img" to image))
@@ -312,7 +317,7 @@ fun MapCanvas(
         val roomy = maxWidth > 240.dp
         AndroidView(factory = { view }, modifier = Modifier.fillMaxSize())
         // Explica a imagem embaçada em vez de parecer defeito. Em voo, a tela fica livre.
-        val hint = "Esta imagem não tem mais detalhe que isto. Para ver nítido de perto: botão de camadas, Satélite HD.".takeIf { close && drone?.flying != true && base.coarse(customTiles) }
+        val hint = "Esta imagem não tem mais detalhe que isto. Para ver nítido de perto: botão de camadas, Satélite HD.".takeIf { close && !told && drone?.flying != true && base.coarse(customTiles) }
         if (roomy) (problem ?: hint)?.let { Glass(Modifier.align(Alignment.TopCenter).padding(top = 76.dp, start = 60.dp, end = 60.dp).widthIn(max = 420.dp), padding = 10.dp, fill = Color(0xF0151C20)) { Text(it, color = Amber, style = MaterialTheme.typography.bodySmall) } }
     }
 }

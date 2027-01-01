@@ -30,18 +30,20 @@ import br.com.dennysmapper.geo.GeoPoint
 
 /** Dois botões no canto do mapa: camadas e localização. Cada um se expande ao toque e recolhe ao escolher. */
 @Composable
-fun MapButtons(vm: AppViewModel, s: UiState, base: BaseMap, onBase: (BaseMap) -> Unit, places: List<Pair<String, GeoPoint?>>, modifier: Modifier = Modifier, following: Boolean = false, extra: @Composable () -> Unit = {}, go: (String, GeoPoint) -> Unit) {
+fun MapButtons(vm: AppViewModel, s: UiState, base: BaseMap, onBase: (BaseMap) -> Unit, places: List<Pair<String, GeoPoint?>>, modifier: Modifier = Modifier, following: Boolean = false, layers: Boolean = true, extra: @Composable () -> Unit = {}, go: (String, GeoPoint) -> Unit) {
     var open by remember { mutableStateOf(0) }
     var askKey by remember { mutableStateOf(false) }
+    // Com a câmera na tela grande não há camada para trocar.
+    LaunchedEffect(layers) { if (!layers && open == 1) open = 0 }
     // As opções abrem ao lado e rolam, para caber na altura do celular deitado.
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (open != 0) Column(Modifier.heightIn(max = 230.dp).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (open != 0 && (layers || open != 1)) Column(Modifier.heightIn(max = 230.dp).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (open == 1) BaseMap.entries.forEach { b ->
                 GlassButton(b.label, active = b == base) { open = 0; if (b == BaseMap.CUSTOM && s.customTiles.isBlank()) askKey = true else onBase(b) }
             } else places.forEach { (label, p) -> GlassButton(label, enabled = p != null, color = if (p != null) Ink else Soft) { open = 0; p?.let { go(label, it) } } }
         }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            RoundButton(R.drawable.dennys_layers, "Camadas do mapa", open == 1) { open = if (open == 1) 0 else 1 }
+            if (layers) RoundButton(R.drawable.dennys_layers, "Camadas do mapa", open == 1) { open = if (open == 1) 0 else 1 }
             RoundButton(R.drawable.dennys_target, "Localização", open == 2 || following) { open = if (open == 2) 0 else 2 }
             extra()
         }

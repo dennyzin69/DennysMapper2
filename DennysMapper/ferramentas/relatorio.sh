@@ -4,7 +4,7 @@
 set -e
 src=$(realpath "${1:?}"); dest=${2:?}
 work=$(mktemp -d)/rel
-git config user.name "Dennys Mapper"; git config user.email "actions@users.noreply.github.com"
+git config user.name "SkyMap"; git config user.email "actions@users.noreply.github.com"
 if git fetch -q origin relatorio 2>/dev/null; then git worktree add -q -B relatorio "$work" FETCH_HEAD
 else git worktree add -q --orphan -b relatorio "$work"; fi
 rm -rf "${work:?}/${dest:?}"; mkdir -p "$work/$dest"; cp -r "$src"/. "$work/$dest/"

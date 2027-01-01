@@ -56,6 +56,7 @@ class AutoFlight(private val drone: DroneLink) {
     private var block = 0
     private var pilot: MissionPilot? = null
     private val flown = ArrayList<Strip>()
+    private val taken = ArrayList<Shot>()
     private var since = 0L
     private var last = 0L
     private var granted = false
@@ -94,7 +95,7 @@ class AutoFlight(private val drone: DroneLink) {
         val d = drone.state.value
         obstacles(job, d, limits, now).firstOrNull()?.let { return it }
         this.job = job
-        block = 0; flown.clear(); badShots = 0; granted = false; asked = 0; modeSeen = false; modeLostAt = 0; last = now; goHomeAfter = false; releaseTries = 0; place = null; doneAt = 0
+        block = 0; flown.clear(); taken.clear(); badShots = 0; granted = false; asked = 0; modeSeen = false; modeLostAt = 0; last = now; goHomeAfter = false; releaseTries = 0; place = null; doneAt = 0
         token++
         newPilot()
         status = AutoStatus(total = job.blocks.sumOf { it.photos.size }, revision = status.revision + 1)
@@ -126,6 +127,10 @@ class AutoFlight(private val drone: DroneLink) {
         val p = pilot ?: return flown.toList() to j.blocks.drop(block).map { it.waypoints }
         return (flown + strips(p, j)) to (listOf(p.remainder()) + j.blocks.drop(block + 1).map { it.waypoints }).filter { it.isNotEmpty() }
     }
+
+    /** Fotos aceitas pela câmera nesta execução, na ordem do voo. */
+    @Synchronized
+    fun shots(): List<Shot> = taken.toList()
 
     private fun strips(p: MissionPilot, j: AutoJob) = p.flown().map { (a, b) -> Strip(a, b, j.lineSpacingM / 2) }
 
@@ -235,7 +240,7 @@ class AutoFlight(private val drone: DroneLink) {
         if (s.photo) {
             val g = d.gimbalPitch
             if (g != null && abs(g - j.gimbalPitch) > 6) { pilot!!.undoShots(1); return stop("A câmera não está na inclinação da missão") }
-            shoot(token, true)
+            shoot(token, true, Shot(here, height, heading, s.photoAt ?: here, System.currentTimeMillis()))
             if (!status.phase.active) return
         }
         if (s.phase == PilotPhase.DONE) {
@@ -253,13 +258,13 @@ class AutoFlight(private val drone: DroneLink) {
     }
 
     /** Tenta de novo uma vez; três fotos seguidas perdidas param a missão, para não voar à toa. */
-    private fun shoot(t: Int, retry: Boolean) {
+    private fun shoot(t: Int, retry: Boolean, shot: Shot) {
         drone.shoot { e ->
             synchronized(this) {
                 if (t != token) return@synchronized
                 when {
-                    e == null -> { badShots = 0; status = status.copy(photos = status.photos + 1, revision = status.revision + 1) }
-                    retry -> shoot(t, false)
+                    e == null -> { badShots = 0; taken += shot; status = status.copy(photos = status.photos + 1, revision = status.revision + 1) }
+                    retry -> shoot(t, false, shot)
                     else -> {
                         badShots++
                         status = status.copy(photoFailures = status.photoFailures + 1)

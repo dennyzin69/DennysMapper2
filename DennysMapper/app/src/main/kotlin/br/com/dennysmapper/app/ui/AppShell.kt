@@ -133,8 +133,8 @@ fun BackArrow(onClick: () -> Unit) = Box(Modifier.size(48.dp).clickable(onClick 
 
 @Composable
 fun StopButton(modifier: Modifier = Modifier, onClick: () -> Unit) = Box(
-    modifier.clip(RoundedCornerShape(18.dp)).background(Danger).clickable(onClick = onClick).padding(horizontal = 28.dp, vertical = 14.dp), contentAlignment = Alignment.Center,
-) { Text("PARAR", color = Night, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
+    modifier.clip(RoundedCornerShape(10.dp)).background(Danger).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 7.dp), contentAlignment = Alignment.Center,
+) { Text("PARAR", color = Night, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold) }
 
 /**
  * Área principal com painel lateral (horizontal) ou inferior (vertical). O painel nunca cobre a área

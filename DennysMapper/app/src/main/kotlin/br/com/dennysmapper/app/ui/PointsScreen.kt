@@ -25,9 +25,9 @@ import java.util.Locale
 /** Marca o lugar que está embaixo do drone. */
 @Composable
 private fun CollectPanel(vm: AppViewModel, s: UiState, d: DroneState) = Glass(Modifier.fillMaxWidth()) {
-    GlassButton(if (s.collecting) "Coletando, não mexa" else "Coletar ponto aqui", Modifier.fillMaxWidth(), enabled = d.flying == true && !s.collecting, active = d.flying == true) { vm.collectSpot() }
+    GlassButton(if (s.collecting) "Parando para marcar…" else "Coletar ponto aqui", Modifier.fillMaxWidth(), enabled = d.flying == true && !s.collecting, active = d.flying == true) { vm.collectSpot() }
     if ((d.gimbalPitch ?: -90.0) > -85) GlassButton("Apontar câmera para baixo", Modifier.fillMaxWidth().padding(top = 8.dp), enabled = d.aircraftConnected) { vm.command("Câmera para baixo") { setGimbalPitch(-90.0, it) } }
-    else Text("Ponha a cruz da câmera sobre o local, pare e colete.", color = Soft, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+    else Text("Ponha a cruz da câmera sobre o local, pare e colete. O ponto é marcado na hora.", color = Soft, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
 }
 
 /** Onde o drone está agora: é o que será gravado no ponto. */

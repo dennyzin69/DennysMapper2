@@ -61,6 +61,7 @@ fun SettingsScreen(vm: AppViewModel, s: UiState, d: DroneState) = ScrollScreen {
         Title("Satélite HD")
         HdSetup(vm, s)
     }
+    BackupPanel(vm)
     RcPanel(vm, s)
     CalibrationPanel(vm, d)
     SoundPanel(vm, s)

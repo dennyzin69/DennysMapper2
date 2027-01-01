@@ -42,6 +42,9 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
 
+/** Pontos guardados da linha do voo, um a cada metro ou mais. */
+private const val TRACK_MAX = 20_000
+
 data class UiState(
     val areas: List<Area> = emptyList(),
     val missions: List<Mission> = emptyList(),
@@ -72,6 +75,9 @@ data class UiState(
     val returnBattery: Int = 30,
     val phone: PhoneFix? = null,
     val spots: List<Spot> = emptyList(),
+    val records: List<FlightRecord> = emptyList(),
+    val check: FlightCheck? = null,
+    val checking: Boolean = false,
     val collecting: Boolean = false,
     val rc: RcMap = DEFAULT_RC,
     /** Último botão do controle percebido, para o piloto descobrir quais o controle dele tem. */
@@ -84,6 +90,8 @@ data class UiState(
 ) {
     val session: Session? get() = sessions[selectedId]
     val done: List<Strip> get() = session?.done.orEmpty()
+    /** Falhas da última conferência, no formato que o mapa desenha. */
+    val gaps: CoverageReport? get() = check?.takeIf { it.gaps.isNotEmpty() }?.let { CoverageReport(emptyList(), it.seen, it.seen, 0.0, it.gapsHa, it.gaps, 0.0) }
 
     val area: Area? get() = areas.firstOrNull { it.id == selectedId }
 }
@@ -102,6 +110,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val sessionsFile = SafeFile(File(app.filesDir, "andamento.geojson"))
     private val auto = AutoFlight(drone)
     private val spotsFile = SafeFile(File(app.filesDir, "pontos.geojson"))
+    private val trackFile = SafeFile(File(app.filesDir, "trajeto.txt"))
+    private var trackLoaded = false
     private val voice = Voice(app) { say(it) }
     private val announcer = Announcer()
     private val gps = PhoneGps(app) { fix -> _state.update { it.copy(phone = fix) } }
@@ -110,6 +120,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // Tudo o que as rotinas do init usam precisa ser declarado antes dele.
     private var savedRevision = 0
+    private var trackSaved = 0
+    private val recent = ArrayDeque<Fix>()
+    private val recordsFile = SafeFile(File(app.filesDir, "voos.geojson"))
+    private var recordsLoaded = false
+    /** Registro do voo que está no ar, com as fotos das baterias anteriores. */
+    @Volatile private var recording: FlightRecord? = null
+    private var recordSaved = 0
     private val gestures = ButtonGestures()
 
     init {
@@ -131,6 +148,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             withContext(Dispatchers.IO) { runCatching { spotsFile.read()?.let(Codec::decodeSpots).orEmpty() } }
                 .onSuccess { l -> _state.update { it.copy(spots = l + it.spots) } }.onFailure { e -> say("Não foi possível ler os pontos: ${e.message}") }
+        }
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { runCatching { trackFile.read()?.let(::decodeTrack).orEmpty() } }
+                .onSuccess { l -> trackLoaded = true; _state.update { it.copy(track = (l + it.track).takeLast(TRACK_MAX)) } }.onFailure { e -> say("Não foi possível ler a linha do voo: ${e.message}") }
+        }
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { runCatching { recordsFile.read()?.let(RecordCodec::decode).orEmpty() } }
+                .onSuccess { l -> recordsLoaded = true; _state.update { s -> s.copy(records = l.filter { o -> s.records.none { it.id == o.id } } + s.records) } }.onFailure { e -> say("Não foi possível ler os voos feitos: ${e.message}. Nada será sobrescrito.") }
         }
         // Fora da linha principal, para a tela ocupada não atrasar os comandos do drone.
         viewModelScope.launch(Dispatchers.Default) {
@@ -171,7 +196,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (id == _state.value.selectedId && _state.value.plan != null && auto.status.phase.active) return
         if (locked()) return
         stopGuide(); auto.reset()
-        _state.update { it.copy(selectedId = id, plan = null, planError = null, coverage = null, form = it.sessions[id]?.form ?: it.form) }
+        _state.update { it.copy(selectedId = id, plan = null, planError = null, coverage = null, check = null, form = it.sessions[id]?.form ?: it.form) }
         replan()
     }
     fun startDrawing() = _state.update { it.copy(editor = PolygonEditor(), editingId = null) }
@@ -325,6 +350,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun position(d: DroneState) = if (d.lat != null && d.lon != null) GeoPoint(d.lat!!, d.lon!!, d.heightM) else null
 
+    private fun saveTrack() {
+        if (!trackLoaded) return
+        viewModelScope.launch {
+            saving.withLock {
+                val list = _state.value.track
+                withContext(Dispatchers.IO) { runCatching { trackFile.write(encodeTrack(list)) } }.onFailure { say("Falha ao salvar a linha do voo: ${it.message}") }
+            }
+        }
+    }
+
+    fun clearTrack() { _state.update { it.copy(track = emptyList()) }; saveTrack() }
+
     private fun onDrone(d: DroneState) {
         val p = position(d)
         // Os parâmetros seguem o drone ligado. Missão começada mantém o drone com que começou.
@@ -337,11 +374,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (!d.aircraftConnected && _state.value.intervalOn) _state.update { it.copy(intervalOn = false) }
         if (p == null) { if (_state.value.guidance != null) _state.update { it.copy(guidance = null) }; return }
+        val at = SystemClock.elapsedRealtime()
+        recent.addLast(Fix(at, p.lat, p.lon, d.heightM))
+        while (recent.isNotEmpty() && at - recent.first().atMs > 1500) recent.removeFirst()
         val g = runCatching { guide?.update(p) }.getOrNull()
         _state.update { s ->
             val moved = d.flying == true && (s.track.isEmpty() || Measure.distanceM(s.track.last(), p) >= 1.0)
-            s.copy(track = if (moved) (s.track + p).takeLast(20_000) else s.track, guidance = g ?: s.guidance)
+            s.copy(track = if (moved) (s.track + p).takeLast(TRACK_MAX) else s.track, guidance = g ?: s.guidance)
         }
+        // A linha do voo fica guardada para desenhar talhões depois, mesmo com o app fechado.
+        val n = _state.value.track.size
+        if (n - trackSaved >= 50 || n < trackSaved || (d.flying != true && n != trackSaved)) { trackSaved = n; saveTrack() }
     }
 
     private fun checkSafety() {
@@ -382,6 +425,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (s.intervalOn) toggleInterval(0.0)
         stopGuide()
         flying = s.session?.copy(form = s.form) ?: Session(area, s.form, plan.azimuthDeg, plan.lineSpacingM, emptyList(), plan.paths())
+        // Continuar depois da bateria ou das falhas soma no mesmo registro.
+        val open = s.records.lastOrNull { it.area.id == area.id }?.takeIf { s.session != null }
+        val clock = System.currentTimeMillis()
+        recording = open?.copy(area = area, form = s.form, planned = open.shots.size + plan.photoCount, finished = false) ?: FlightRecord(UUID.randomUUID().toString(), area, s.form, clock, clock, plan.photoCount, 0, false, emptyList())
+        // Voo simulado não vira registro: não há foto de verdade.
+        if (drone.state.value.simulator) recording = null
+        recordSaved = 0
+        _state.update { it.copy(check = null) }
         auto.start(job, SystemClock.elapsedRealtime(), limits(s))?.let { say(it) }
     }
 
@@ -392,7 +443,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Fora da tela o Android pode congelar o app: melhor devolver o comando antes. */
-    fun onBackground() { gps.stop(); auto.pause("O app saiu da tela, então a missão foi pausada") }
+    fun onBackground() { gps.stop(); saveTrack(); auto.pause("O app saiu da tela, então a missão foi pausada") }
     fun onForeground() = gps.start()
 
     override fun onCleared() { gps.stop(); voice.close(); auto.pause("O app foi fechado") }
@@ -421,8 +472,102 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // Só vira missão começada depois da primeira faixa pronta.
             _state.update { it.copy(auto = now, sessions = if (rest.isEmpty()) it.sessions - id else if (x.done.isEmpty()) it.sessions else it.sessions + (id to x)) }
             saveSessions()
+            record(now)
             if (!now.phase.active) { flying = null; viewModelScope.launch { replan() } }
         } else _state.update { it.copy(auto = now) }
+    }
+
+    /** Guarda as fotos do voo. Grava de 20 em 20 e ao parar, para não escrever o arquivo inteiro a cada foto. */
+    private fun record(now: AutoStatus) {
+        val base = recording ?: return
+        val shots = auto.shots()
+        if (!now.phase.active) recording = null
+        if (shots.isEmpty()) return
+        val r = base.copy(shots = base.shots + shots, refused = base.refused + now.photoFailures, finished = now.phase == AutoPhase.DONE, endedAt = shots.last().takenAt)
+        _state.update { s -> s.copy(records = (s.records.filter { it.id != r.id } + r).takeLast(RecordCodec.KEEP)) }
+        if (!now.phase.active || shots.size - recordSaved >= 20) { recordSaved = shots.size; saveRecords() }
+        if (!now.phase.active) check(r)
+    }
+
+    private fun saveRecords() {
+        if (!recordsLoaded) return
+        viewModelScope.launch {
+            saving.withLock {
+                val list = _state.value.records
+                withContext(Dispatchers.IO) { runCatching { recordsFile.write(RecordCodec.encode(list)) } }.onFailure { say("Falha ao salvar o registro do voo: ${it.message}") }
+            }
+        }
+    }
+
+    /** Compara as fotos tiradas com o plano. */
+    fun check(r: FlightRecord) = viewModelScope.launch {
+        _state.update { it.copy(checking = true) }
+        val c = withContext(Dispatchers.Default) { runCatching { r.check() } }
+        _state.update { it.copy(checking = false, check = c.getOrNull().takeIf { _ -> it.selectedId == r.area.id }) }
+        c.onFailure { say("Não foi possível conferir as fotos: ${it.message}") }
+    }
+
+    /** Deixa pronta uma missão só com as falhas. O voo continua dependendo da confirmação do piloto. */
+    fun repair(r: FlightRecord) {
+        if (locked()) return
+        viewModelScope.launch {
+            withContext(Dispatchers.Default) { runCatching { r.repair() } }
+                .onSuccess { x ->
+                    auto.reset()
+                    _state.update { s -> s.copy(form = r.form, sessions = s.sessions + (r.area.id to x), records = s.records.filter { it.id != r.id } + r) }
+                    saveSessions(); replan(); say("Missão das falhas pronta. Confira no mapa e toque em Continuar de onde parou")
+                }.onFailure { say("Não foi possível preparar o voo das falhas: ${it.message}") }
+        }
+    }
+
+    fun saveReport(uri: Uri, r: FlightRecord) = viewModelScope.launch {
+        val e = withContext(Dispatchers.IO) { runCatching { val c = r.check(); output(uri) { Report.write(r, c, it) } } }.exceptionOrNull()
+        say(if (e == null) "Relatório salvo" else "O relatório falhou: ${e.message}")
+    }
+
+    private fun output(uri: Uri, write: (java.io.OutputStream) -> Unit) = (getApplication<Application>().contentResolver.openOutputStream(uri, "wt") ?: error("Destino indisponível")).use(write)
+
+    // ---------- Cópia de segurança ----------
+
+    fun saveBackup(uri: Uri) = viewModelScope.launch {
+        val s = _state.value
+        val e = withContext(Dispatchers.IO) {
+            runCatching {
+                val files = mapOf("areas.geojson" to Codec.encodeAreas(s.areas), "missoes.geojson" to Codec.encodeMissions(s.missions), "andamento.geojson" to Codec.encodeSessions(s.sessions.values),
+                    "pontos.geojson" to Codec.encodeSpots(s.spots), "trajeto.txt" to encodeTrack(s.track), "voos.geojson" to RecordCodec.encode(s.records))
+                output(uri) { it.write(Backup.pack(files, BuildConfig.VERSION_NAME)) }
+            }
+        }.exceptionOrNull()
+        say(if (e == null) "Backup salvo: ${s.areas.size} talhões, ${s.missions.size} missões, ${s.records.size} voos e ${s.spots.size} pontos" else "O backup falhou: ${e.message}")
+    }
+
+    /** Lê tudo antes de mexer em qualquer coisa e só acrescenta o que falta. */
+    fun restoreBackup(uri: Uri) {
+        if (locked()) return
+        if (!loaded || !recordsLoaded || !trackLoaded) return say("Os dados do app ainda estão abrindo. Tente de novo")
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val f = Backup.unpack(getApplication<Application>().contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("Não foi possível abrir o arquivo"))
+                    fun <T> read(name: String, decode: (ByteArray) -> List<T>) = f[name]?.let(decode).orEmpty()
+                    val areas = read("areas.geojson", Codec::decodeAreas); val missions = read("missoes.geojson", Codec::decodeMissions); val sessions = read("andamento.geojson", Codec::decodeSessions)
+                    val spots = read("pontos.geojson", Codec::decodeSpots); val track = read("trajeto.txt", ::decodeTrack); val records = read("voos.geojson", RecordCodec::decode)
+                    val merge: (UiState) -> UiState = { s ->
+                        s.copy(
+                            areas = s.areas + areas.filter { a -> s.areas.none { it.id == a.id } }, missions = s.missions + missions.filter { m -> s.missions.none { it.id == m.id } },
+                            sessions = sessions.associateBy { it.area.id } + s.sessions, spots = s.spots + spots.filter { p -> s.spots.none { it.id == p.id } },
+                            track = s.track.ifEmpty { track }, records = (records.filter { r -> s.records.none { it.id == r.id } } + s.records).takeLast(RecordCodec.KEEP),
+                        )
+                    }
+                    merge
+                }
+            }.onSuccess { merge ->
+                val before = _state.value.areas.size
+                _state.update(merge)
+                persist(); saveSessions(); saveSpots(); saveTrack(); saveRecords()
+                say("Backup restaurado: ${_state.value.areas.size - before} talhões acrescentados")
+            }.onFailure { say("O backup não foi restaurado: ${it.message}") }
+        }
     }
 
     private fun saveSessions() {
@@ -493,32 +638,29 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- Pontos coletados ----------
 
-    /** Média de 2 segundos com o drone parado, para reduzir a oscilação do GPS. */
+    /** Com o drone parado marca na hora, pela média do último segundo. Em movimento, espera ele parar e marca sozinho. */
     fun collectSpot() {
         if (_state.value.collecting) return
         if (locked()) return
         _state.update { it.copy(collecting = true) }
         viewModelScope.launch {
-            val got = ArrayList<DroneState>()
-            var problem: String? = null
-            for (i in 0 until 10) {
-                val d = drone.state.value
-                problem = when {
-                    !d.aircraftConnected || d.lat == null || d.lon == null -> "O drone não informou a posição"
-                    (d.satellites ?: 0) < 10 -> "Poucos satélites para marcar um ponto confiável"
-                    (d.horizontalSpeed ?: 0.0) > 0.5 -> "Pare o drone sobre o local e tente de novo"
-                    else -> null
-                }
-                if (problem != null) break
-                got += d
-                delay(200)
-            }
+            val limit = SystemClock.elapsedRealtime() + 5_000
+            var d = drone.state.value
+            while (spotProblem(d) == null && (d.horizontalSpeed ?: 0.0) > 0.5 && SystemClock.elapsedRealtime() < limit) { delay(50); d = drone.state.value }
+            val problem = spotProblem(d) ?: if ((d.horizontalSpeed ?: 0.0) > 0.5) "Pare o drone sobre o local e tente de novo" else null
             if (problem != null) { _state.update { it.copy(collecting = false) }; say(problem); return@launch }
-            val spot = Spot(nextSpotName(), GeoPoint(got.map { it.lat!! }.average(), got.map { it.lon!! }.average()), got.mapNotNull { it.heightM }.takeIf { it.isNotEmpty() }?.average(), got.last().satellites, System.currentTimeMillis())
+            val f = steadyFix(recent.toList(), Fix(SystemClock.elapsedRealtime(), d.lat!!, d.lon!!, d.heightM))
+            val spot = Spot(nextSpotName(), GeoPoint(f.lat, f.lon), f.heightM, d.satellites, System.currentTimeMillis())
             _state.update { it.copy(collecting = false, spots = it.spots + spot) }
             voice.speak("${spot.name} coletado", false, volume(Sound.POINT))
             saveSpots()
         }
+    }
+
+    private fun spotProblem(d: DroneState) = when {
+        !d.aircraftConnected || d.lat == null || d.lon == null -> "O drone não informou a posição"
+        (d.satellites ?: 0) < 10 -> "Poucos satélites para marcar um ponto confiável"
+        else -> null
     }
 
     private fun nextSpotName() = "Ponto ${(_state.value.spots.mapNotNull { it.name.removePrefix("Ponto ").toIntOrNull() }.maxOrNull() ?: 0) + 1}"

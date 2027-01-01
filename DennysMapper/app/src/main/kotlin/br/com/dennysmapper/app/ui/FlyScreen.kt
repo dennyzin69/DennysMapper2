@@ -86,7 +86,7 @@ fun FlyScreen(vm: AppViewModel, s: UiState, d: DroneState, startOnCamera: Boolea
     val video = d.videoMode == true || d.recording
     val main: @Composable BoxScope.(Boolean) -> Unit = { wide ->
         FlightViews(mode, { mode = it }, mini, { mini = it }, dial = { m -> FlightDial(d, here, home, s.phone?.point, m) }, map = { m ->
-            MapCanvas(handle, base, s.customTiles, s.areas, s.selectedId, s.plan, m, track = s.track, drone = d, next = s.guidance?.let { route.getOrNull(it.nextIndex) }, phone = s.phone, done = s.done, spots = s.spots)
+            MapCanvas(handle, base, s.customTiles, s.areas, s.selectedId, s.plan, m, track = s.track, drone = d, next = s.guidance?.let { route.getOrNull(it.nextIndex) }, phone = s.phone, done = s.done, spots = s.spots, coverage = s.gaps)
         }, camera = { m ->
             Box(m.background(Color.Black), contentAlignment = Alignment.Center) {
                 CameraView(vm.drone, Modifier.fillMaxSize())
@@ -98,10 +98,10 @@ fun FlyScreen(vm: AppViewModel, s: UiState, d: DroneState, startOnCamera: Boolea
         // Com o painel aberto sobra menos largura: o topo vai para duas linhas.
         val roomy = wide && panel == null
         FlyTopBar(d, s, roomy, Modifier.align(Alignment.TopCenter))
-        if (roomy || !wide) CameraReadout(d, wide, Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = if (wide) 8.dp else 104.dp))
+        if (roomy) CameraReadout(d, true, Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 8.dp))
         // Só centraliza: quem está grande continua grande.
         val track = if (handle.following) "Parar de seguir" else "Seguir drone"
-        MapButtons(vm, s, base, { base = it }, listOf(track to here, "Controle" to s.phone?.point, "Base H" to home), Modifier.align(Alignment.CenterEnd).padding(end = 8.dp), handle.following, extra = {
+        MapButtons(vm, s, base, { base = it }, listOf(track to here, "Controle" to s.phone?.point, "Base H" to home), Modifier.align(Alignment.CenterEnd).padding(end = 8.dp), handle.following, layers = mode != FlyView.CAMERA, extra = {
             val down = (d.gimbalPitch ?: 0.0) < -45
             RoundButton(R.drawable.dennys_tilt, if (down) "Câmera no horizonte" else "Câmera para baixo", down) {
                 if (auto) vm.say("Não disponível durante a missão") else vm.command(if (down) "Câmera no horizonte" else "Câmera para baixo") { setGimbalPitch(if (down) 0.0 else -90.0, it) }
@@ -120,6 +120,7 @@ fun FlyScreen(vm: AppViewModel, s: UiState, d: DroneState, startOnCamera: Boolea
         when (p) {
             FlyPanel.MISSION -> {
                 AutoPanel(vm, s, d, toMissions)
+                if (!auto) RecordsPanel(vm, s, onlyLast = true)
                 if (s.guiding) GuidePanel(vm, s)
                 else if (s.plan != null && !auto) GlassButton("Pilotar a rota manualmente", Modifier.fillMaxWidth()) { vm.startGuide() }
             }
@@ -150,6 +151,7 @@ fun FlyScreen(vm: AppViewModel, s: UiState, d: DroneState, startOnCamera: Boolea
         } else Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f).fillMaxWidth()) { main(false) }
             panel?.let { p -> FlyPanelColumn(p, { panel = null }, Modifier.fillMaxWidth().height(height * 0.45f), content) }
+            CameraReadout(d, true, Modifier.fillMaxWidth().padding(top = 6.dp), Arrangement.SpaceEvenly)
             Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) { home1(); rth(); mission(); shutter(); kind(); tune(); menu() }
         }
     }

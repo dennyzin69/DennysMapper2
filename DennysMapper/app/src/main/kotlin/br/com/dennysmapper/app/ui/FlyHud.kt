@@ -137,7 +137,7 @@ fun FlightReadout(d: DroneState, here: GeoPoint?, home: GeoPoint?) = Column(vert
 }
 
 @Composable
-fun CameraReadout(d: DroneState, wide: Boolean, modifier: Modifier) = Row(modifier, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+fun CameraReadout(d: DroneState, wide: Boolean, modifier: Modifier, spread: Arrangement.Horizontal = Arrangement.spacedBy(12.dp)) = Row(modifier, horizontalArrangement = spread) {
     fun of(c: CameraSetting) = d.camera[c]?.let(::cameraLabel) ?: "—"
     val ratio = d.camera[CameraSetting.RATIO]
     val items = listOfNotNull(
@@ -163,7 +163,7 @@ fun TelemetryGrid(d: DroneState, here: GeoPoint?, home: GeoPoint?) = Glass(Modif
     MetricGrid(listOf(
         "Drone" to (d.aircraftModel ?: if (d.controllerConnected) "Só controle" else "Desconectado"),
         "Tempo de voo" to (d.flightTimeS?.let { "%d:%02d".format(it / 60, it % 60) } ?: "—"),
-        "Bateria para voltar" to (d.batteryToHome?.let { "$it%" } ?: "—"),
+        "Bateria para voltar" to (d.batteryToHome?.takeIf { it > 0 }?.let { "$it%" } ?: if (d.flying == true) "O drone não informa" else "—"),
         "Temp. da bateria" to num(d.batteryTemperature, "°C", 0),
         "Sinal" to (d.signalPercent?.let { "$it%" } ?: "—"),
         "Direção" to num(d.headingDeg, "°", 0),
