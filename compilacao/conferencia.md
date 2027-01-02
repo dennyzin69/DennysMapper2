@@ -1,8 +1,8 @@
 ## Conferência do APK
 
 - ✅ Pacote: br.com.dennysmapper
-- ✅ Versão: 0.15.0
-- ✅ Nome em todos os idiomas: SkyMap 0.15.0
+- ✅ Versão: 0.15.1
+- ✅ Nome em todos os idiomas: SkyMap 0.15.1
 - ✅ Processador: arm64-v8a
 - ✅ Biblioteca xCrash, exigida pela DJI: presente
 - ✅ Testes com falha (de 100): 0
