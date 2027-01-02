@@ -1,35 +1,35 @@
 --------- beginning of crash
-01-02 01:16:51.332  5088  5088 F libc    : Fatal signal 11 (SIGSEGV), code 2 (SEGV_ACCERR), fault addr 0x705eafac65f0 in tid 5088 (om.dennysmapper), pid 5088 (om.dennysmapper)
-01-02 01:16:51.406  5136  5136 F DEBUG   : *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** ***
-01-02 01:16:51.406  5136  5136 F DEBUG   : Build fingerprint: 'google/sdk_gphone_x86_64/generic_x86_64_arm64:11/RSR1.240422.006/12134477:userdebug/dev-keys'
-01-02 01:16:51.406  5136  5136 F DEBUG   : Revision: '0'
-01-02 01:16:51.406  5136  5136 F DEBUG   : ABI: 'x86_64'
-01-02 01:16:51.408  5136  5136 F DEBUG   : Timestamp: 2027-01-02 01:16:51+0000
-01-02 01:16:51.408  5136  5136 F DEBUG   : pid: 5088, tid: 5088, name: om.dennysmapper  >>> br.com.dennysmapper <<<
-01-02 01:16:51.408  5136  5136 F DEBUG   : uid: 10167
-01-02 01:16:51.408  5136  5136 F DEBUG   : signal 11 (SIGSEGV), code 2 (SEGV_ACCERR), fault addr 0x705eafac65f0
-01-02 01:16:51.408  5136  5136 F DEBUG   :     rax 0000705eafac65f0  rbx 0000705eafac65f0  rcx 0000705a589e48ce  rdx 0000705f6fef3a50
-01-02 01:16:51.408  5136  5136 F DEBUG   :     r8  0000000000000139  r9  0000705a527c262c  r10 0000000000000000  r11 0000000000000206
-01-02 01:16:51.408  5136  5136 F DEBUG   :     r12 0000705ea7d28468  r13 0000000000705a52  r14 0000000000000139  r15 0000705a527c262c
-01-02 01:16:51.408  5136  5136 F DEBUG   :     rdi 0000705f6fef3a50  rsi 0000000000000139
-01-02 01:16:51.408  5136  5136 F DEBUG   :     rbp 0000706145970050  rsp 00007ffe26348268  rip 0000705eafac65f0
-01-02 01:16:51.578  5136  5136 F DEBUG   : backtrace:
-01-02 01:16:51.578  5136  5136 F DEBUG   :       #00 pc 00000000003fe5f0  /apex/com.android.art/lib64/libart.so!libart.so (offset 0x3fb000) (art::(anonymous namespace)::CheckJNI::DeleteLocalRef(_JNIEnv*, _jobject*)) (BuildId: 7fbaf2a1a3317bd634b00eb90e32291e)
-01-02 01:16:51.578  5136  5136 F DEBUG   :       #01 pc 000000000029d8f1  <anonymous:705a58747000>
-01-02 01:19:09.543  6491  6491 F libc    : Fatal signal 11 (SIGSEGV), code 2 (SEGV_ACCERR), fault addr 0x705eafac65f0 in tid 6491 (om.dennysmapper), pid 6491 (om.dennysmapper)
-01-02 01:19:09.744  6518  6518 F DEBUG   : *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** ***
-01-02 01:19:09.744  6518  6518 F DEBUG   : Build fingerprint: 'google/sdk_gphone_x86_64/generic_x86_64_arm64:11/RSR1.240422.006/12134477:userdebug/dev-keys'
-01-02 01:19:09.744  6518  6518 F DEBUG   : Revision: '0'
-01-02 01:19:09.744  6518  6518 F DEBUG   : ABI: 'x86_64'
-01-02 01:19:09.804  6518  6518 F DEBUG   : Timestamp: 2027-01-02 01:19:09+0000
-01-02 01:19:09.804  6518  6518 F DEBUG   : pid: 6491, tid: 6491, name: om.dennysmapper  >>> br.com.dennysmapper <<<
-01-02 01:19:09.804  6518  6518 F DEBUG   : uid: 10167
-01-02 01:19:09.804  6518  6518 F DEBUG   : signal 11 (SIGSEGV), code 2 (SEGV_ACCERR), fault addr 0x705eafac65f0
-01-02 01:19:09.804  6518  6518 F DEBUG   :     rax 0000705eafac65f0  rbx 0000705eafac65f0  rcx 0000705a589e4b08  rdx 0000705f6fef3a50
-01-02 01:19:09.804  6518  6518 F DEBUG   :     r8  0000000000000139  r9  0000705a5298362c  r10 0000000000000000  r11 0000000000000206
-01-02 01:19:09.804  6518  6518 F DEBUG   :     r12 0000705ea7d28468  r13 0000000000705a52  r14 0000000000000139  r15 0000705a5298362c
-01-02 01:19:09.804  6518  6518 F DEBUG   :     rdi 0000705f6fef3a50  rsi 0000000000000139
-01-02 01:19:09.804  6518  6518 F DEBUG   :     rbp 0000706145970050  rsp 00007ffe26348268  rip 0000705eafac65f0
-01-02 01:19:10.007  6518  6518 F DEBUG   : backtrace:
-01-02 01:19:10.007  6518  6518 F DEBUG   :       #00 pc 00000000003fe5f0  /apex/com.android.art/lib64/libart.so!libart.so (offset 0x3fb000) (art::(anonymous namespace)::CheckJNI::DeleteLocalRef(_JNIEnv*, _jobject*)) (BuildId: 7fbaf2a1a3317bd634b00eb90e32291e)
-01-02 01:19:10.007  6518  6518 F DEBUG   :       #01 pc 000000000029db2b  <anonymous:705a58747000>
+01-02 01:57:10.045  4513  4513 F libc    : Fatal signal 11 (SIGSEGV), code 2 (SEGV_ACCERR), fault addr 0x75ad18d035f0 in tid 4513 (om.dennysmapper), pid 4513 (om.dennysmapper)
+01-02 01:57:10.131  4617  4617 F DEBUG   : *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** ***
+01-02 01:57:10.131  4617  4617 F DEBUG   : Build fingerprint: 'google/sdk_gphone_x86_64/generic_x86_64_arm64:11/RSR1.240422.006/12134477:userdebug/dev-keys'
+01-02 01:57:10.131  4617  4617 F DEBUG   : Revision: '0'
+01-02 01:57:10.131  4617  4617 F DEBUG   : ABI: 'x86_64'
+01-02 01:57:10.151  4617  4617 F DEBUG   : Timestamp: 2027-01-02 01:57:10+0000
+01-02 01:57:10.151  4617  4617 F DEBUG   : pid: 4513, tid: 4513, name: om.dennysmapper  >>> br.com.dennysmapper <<<
+01-02 01:57:10.151  4617  4617 F DEBUG   : uid: 10167
+01-02 01:57:10.151  4617  4617 F DEBUG   : signal 11 (SIGSEGV), code 2 (SEGV_ACCERR), fault addr 0x75ad18d035f0
+01-02 01:57:10.151  4617  4617 F DEBUG   :     rax 000075ad18d035f0  rbx 000075ad18d035f0  rcx 000075a8c1bc85ec  rdx 000075add91134b0
+01-02 01:57:10.151  4617  4617 F DEBUG   :     r8  0000000000000139  r9  000075a8bb77e62c  r10 0000000000000000  r11 0000000000000206
+01-02 01:57:10.151  4617  4617 F DEBUG   :     r12 000075ad1111c468  r13 000000000075a8bb  r14 0000000000000139  r15 000075a8bb77e62c
+01-02 01:57:10.151  4617  4617 F DEBUG   :     rdi 000075add91134b0  rsi 0000000000000139
+01-02 01:57:10.151  4617  4617 F DEBUG   :     rbp 000075afa9240050  rsp 00007fffd8d1f068  rip 000075ad18d035f0
+01-02 01:57:10.352  4617  4617 F DEBUG   : backtrace:
+01-02 01:57:10.352  4617  4617 F DEBUG   :       #00 pc 00000000003fe5f0  /apex/com.android.art/lib64/libart.so!libart.so (offset 0x3fa000) (art::(anonymous namespace)::CheckJNI::DeleteLocalRef(_JNIEnv*, _jobject*)) (BuildId: 7fbaf2a1a3317bd634b00eb90e32291e)
+01-02 01:57:10.352  4617  4617 F DEBUG   :       #01 pc 000000000029d60f  <anonymous:75a8c192b000>
+01-02 01:59:27.498  6754  6754 F libc    : Fatal signal 11 (SIGSEGV), code 2 (SEGV_ACCERR), fault addr 0x75ad18d035f0 in tid 6754 (om.dennysmapper), pid 6754 (om.dennysmapper)
+01-02 01:59:27.699  6783  6783 F DEBUG   : *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** ***
+01-02 01:59:27.699  6783  6783 F DEBUG   : Build fingerprint: 'google/sdk_gphone_x86_64/generic_x86_64_arm64:11/RSR1.240422.006/12134477:userdebug/dev-keys'
+01-02 01:59:27.699  6783  6783 F DEBUG   : Revision: '0'
+01-02 01:59:27.699  6783  6783 F DEBUG   : ABI: 'x86_64'
+01-02 01:59:27.699  6783  6783 F DEBUG   : Timestamp: 2027-01-02 01:59:27+0000
+01-02 01:59:27.699  6783  6783 F DEBUG   : pid: 6754, tid: 6754, name: om.dennysmapper  >>> br.com.dennysmapper <<<
+01-02 01:59:27.699  6783  6783 F DEBUG   : uid: 10167
+01-02 01:59:27.699  6783  6783 F DEBUG   : signal 11 (SIGSEGV), code 2 (SEGV_ACCERR), fault addr 0x75ad18d035f0
+01-02 01:59:27.699  6783  6783 F DEBUG   :     rax 000075ad18d035f0  rbx 000075ad18d035f0  rcx 000075a8c1bc8e5c  rdx 000075add91134b0
+01-02 01:59:27.699  6783  6783 F DEBUG   :     r8  0000000000000139  r9  000075a8bbac662c  r10 0000000000000000  r11 0000000000000206
+01-02 01:59:27.699  6783  6783 F DEBUG   :     r12 000075ad1111c468  r13 000000000075a8bb  r14 0000000000000139  r15 000075a8bbac662c
+01-02 01:59:27.699  6783  6783 F DEBUG   :     rdi 000075add91134b0  rsi 0000000000000139
+01-02 01:59:27.699  6783  6783 F DEBUG   :     rbp 000075afaeb24050  rsp 00007fffd8d1f068  rip 000075ad18d035f0
+01-02 01:59:27.912  6783  6783 F DEBUG   : backtrace:
+01-02 01:59:27.912  6783  6783 F DEBUG   :       #00 pc 00000000003fe5f0  /apex/com.android.art/lib64/libart.so!libart.so (offset 0x3fa000) (art::(anonymous namespace)::CheckJNI::DeleteLocalRef(_JNIEnv*, _jobject*)) (BuildId: 7fbaf2a1a3317bd634b00eb90e32291e)
+01-02 01:59:27.912  6783  6783 F DEBUG   :       #01 pc 000000000029de7f  <anonymous:75a8c192b000>

@@ -1,3 +1,3 @@
-02/01 01:16:53 Abertura: SkyMap 0.15.0 (123) · Android 11 · Google sdk_gphone_x86_64
-02/01 01:16:53 ERRO: Último fechamento: falha numa biblioteca nativa. crash
-02/01 01:17:23 Conexão: controle=false drone=false modelo=- câmera=false sdk=FAILED A SDK da DJI falhou na última abertura. O planejamento funciona; feche e abra o app para tentar de novo.
+02/01 01:57:11 Abertura: SkyMap 0.15.1 (124) · Android 11 · Google sdk_gphone_x86_64
+02/01 01:57:11 ERRO: Último fechamento: falha numa biblioteca nativa. crash
+02/01 01:57:41 Conexão: controle=false drone=false modelo=- câmera=false sdk=FAILED A SDK da DJI falhou na última abertura. O planejamento funciona; feche e abra o app para tentar de novo.
