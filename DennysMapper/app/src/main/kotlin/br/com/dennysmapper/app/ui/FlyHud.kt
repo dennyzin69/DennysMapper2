@@ -37,6 +37,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -140,12 +141,15 @@ private fun SignalBars(percent: Int?) = Canvas(Modifier.size(18.dp, 14.dp)) {
 /** Rótulo pequeno e valor, como no painel do RC Pro. */
 @Composable
 private fun Reading(label: String, value: String, unit: String, big: Boolean = false, color: Color = Ink) {
-    Text(label, color = color, style = hud(MaterialTheme.typography.labelSmall).copy(fontSize = 9.sp, lineHeight = 11.sp), fontWeight = FontWeight.Bold, maxLines = 1)
-    Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.Bottom) {
-        HudText(value, big, color)
-        Text(unit, color = color, style = hud(MaterialTheme.typography.labelSmall).copy(fontSize = 10.sp), fontWeight = FontWeight.Bold, maxLines = 1)
+    val style = hud(MaterialTheme.typography.labelSmall)
+    Text(label, color = color, style = style.copy(fontSize = 7.5.sp, lineHeight = 9.sp, letterSpacing = 0.2.sp), fontWeight = FontWeight.Bold, maxLines = 1)
+    Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.Bottom) {
+        Text(value, color = color, style = style.copy(fontSize = if (big) 16.sp else 12.sp, lineHeight = if (big) 18.sp else 14.sp, letterSpacing = 0.sp), fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(unit, color = color, style = style.copy(fontSize = 8.5.sp, lineHeight = if (big) 15.sp else 12.sp, letterSpacing = 0.sp), fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
+
+private const val MINI_RATIO = 0.64f
 
 /** Largura da janela pequena numa tela com [full] de largura. */
 private fun miniWidth(full: Dp) = (full * 0.2f).coerceIn(124.dp, 176.dp)
@@ -156,26 +160,28 @@ private fun miniWidth(full: Dp) = (full * 0.2f).coerceIn(124.dp, 176.dp)
  */
 @Composable
 fun FlightOverlay(d: DroneState, here: GeoPoint?, home: GeoPoint?, phone: GeoPoint?, next: Pair<Int, Int>?, mini: Boolean, camera: Boolean) = BoxWithConstraints(Modifier.fillMaxSize()) {
-    val dial = if (maxWidth < 600.dp) 116.dp else 152.dp
-    val side = 84.dp
+    // O anel e o rótulo do rumo ocupam 359 das 390 partes do desenho: com esta conta, o topo e a base batem com os da janela pequena.
+    val tall = miniWidth(maxWidth) * MINI_RATIO
+    val dial = tall * (390f / 359f)
+    val side = 72.dp
     val total = dial + side * 2 + 12.dp
     val free = if (mini) miniWidth(maxWidth) + 14.dp else 56.dp
     val left = maxOf((maxWidth - total) / 2, free).coerceIn(0.dp, maxOf(maxWidth - total, 0.dp))
-    Row(Modifier.align(Alignment.BottomStart).offset(x = left).padding(bottom = 3.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.width(side), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    Row(Modifier.align(Alignment.BottomStart).offset(x = left).padding(bottom = (8.dp - dial * (30f / 390f)).coerceAtLeast(0.dp)), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.width(side), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Column(horizontalAlignment = Alignment.End) { Reading("VELOCIDADE", num(d.horizontalSpeed, "").trim(), "m/s", big = true) }
             Column(horizontalAlignment = Alignment.End) { Reading("DISTÂNCIA", if (home != null && here != null) num(Measure.distanceM(home, here), 0) else "—", "m") }
         }
         FlightDial(d, here, home, phone, Modifier.size(dial))
-        Column(Modifier.width(side), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Column(Modifier.width(side), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Column { Reading("ALTURA", num(d.heightM, "").trim(), "m", big = true) }
             // Sem isto, um drone parado mostraria "-0,0".
             Column { Reading("SUBIDA", num(d.verticalSpeed?.let { if (abs(it) < 0.05) 0.0 else it }, "").trim(), "m/s") }
             if (next != null) Column { Reading("ATÉ O PONTO ${next.first}", num(next.second.toDouble(), 0), "m", color = NextColor) }
         }
     }
-    // Em telas estreitas os dados da câmera ficariam por cima da altura.
-    if (camera) CameraReadout(d, true, if (maxWidth >= 740.dp) Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 8.dp) else Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 40.dp))
+    // Sem espaço à direita, os dados da câmera ficariam por cima da altura.
+    if (camera) CameraReadout(d, true, if (maxWidth - left - total >= 240.dp) Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 8.dp) else Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 40.dp))
 }
 
 /** Próximo ponto da rota, no mapa e nos números. */
@@ -263,7 +269,7 @@ fun FlightViews(mode: FlyView, onMode: (FlyView) -> Unit, mini: Mini, onMini: (M
     val fullH = maxHeight
     val wide = fullW > fullH
     val smallW = miniWidth(fullW)
-    val smallH = smallW * 0.64f
+    val smallH = smallW * MINI_RATIO
     val split = mode == FlyView.SPLIT
     @Composable
     fun Pane(isMap: Boolean, content: @Composable (Modifier) -> Unit) {

@@ -87,8 +87,8 @@ fun FlightDial(d: DroneState, here: GeoPoint?, home: GeoPoint?, phone: GeoPoint?
         k.circle(104f, Color.White, 3f)
         if (known != null) {
             for (a in 0 until 360 step 10) k.tick(a.toFloat(), 160f, if (a % 30 == 0) 146f else 152f, Color.White, 2f)
-            k.letters(126f, 30f)
-            for (a in 30 until 360 step 30) if (a % 90 != 0) k.text("$a", k.at(a.toFloat(), 127f), 17f, Color(0xFFCCDDDD))
+            k.letters(126f, 36f)
+            for (a in 30 until 360 step 30) if (a % 90 != 0) k.text("$a", k.at(a.toFloat(), 127f), 21f, Color(0xFFCCDDDD))
         }
         val wing = Color(0xFFFFD23F)
         listOf(-1, 1).forEach { m ->
@@ -99,7 +99,7 @@ fun FlightDial(d: DroneState, here: GeoPoint?, home: GeoPoint?, phone: GeoPoint?
         drawCircle(wing, 5 * k.u, k.c)
         toPhone?.let { k.phone(k.at(it, 165f)) }
         if (home != null) k.home(toHome?.let { k.at(it, 165f) } ?: Offset(k.c.x, k.c.y + 70 * k.u))
-        drawRoundRect(Mint, Offset(k.c.x - 40 * k.u, k.c.y - 194 * k.u), Size(80 * k.u, 36 * k.u), CornerRadius(9 * k.u))
-        k.text(degrees, Offset(k.c.x, k.c.y - 176 * k.u), 27f, Night, shadow = false)
+        drawRoundRect(Mint, Offset(k.c.x - 50 * k.u, k.c.y - 194 * k.u), Size(100 * k.u, 42 * k.u), CornerRadius(9 * k.u))
+        k.text(degrees, Offset(k.c.x, k.c.y - 173 * k.u), 35f, Night, shadow = false)
     }
 }
