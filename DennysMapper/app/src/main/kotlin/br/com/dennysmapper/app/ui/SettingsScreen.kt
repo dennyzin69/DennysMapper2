@@ -14,7 +14,6 @@ import br.com.dennysmapper.geo.GeoPoint
 
 @Composable
 fun SettingsScreen(vm: AppViewModel, s: UiState, d: DroneState) = ScrollScreen {
-    DialPicker(vm, s, d)
     Glass(Modifier.fillMaxWidth()) {
         Title("Conexão DJI")
         Text(connectionText(d), color = if (d.sdk == SdkPhase.FAILED) Amber else Soft, modifier = Modifier.padding(vertical = 8.dp))
@@ -45,20 +44,12 @@ fun SettingsScreen(vm: AppViewModel, s: UiState, d: DroneState) = ScrollScreen {
     }
     Glass(Modifier.fillMaxWidth()) {
         Title("Limites de segurança")
-        Text("O voo automático não começa fora destes valores e para se passar deles. Com a bateria no mínimo, o drone volta para casa. Os limites gravados no drone não mudam.", color = Soft, modifier = Modifier.padding(vertical = 8.dp))
-        var h by remember(s.maxHeight) { mutableStateOf(num(s.maxHeight, 0).replace(".", "")) }
-        var r by remember(s.maxDistance) { mutableStateOf(num(s.maxDistance, 0).replace(".", "")) }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            NumberField("Altura (m)", h, Modifier.weight(1f)) { h = it }
-            NumberField("Distância (m)", r, Modifier.weight(1f)) { r = it }
-        }
+        Text("A altura máxima, a distância máxima e a altura do RTH ficam na tela de voo, em Configuração, Voo. O voo automático não começa fora desses limites e para se passar deles.", color = Soft, modifier = Modifier.padding(vertical = 8.dp))
         var b by remember(s.returnBattery) { mutableStateOf("${s.returnBattery}") }
         NumberField("Voltar para casa com bateria em (%)", b, Modifier.fillMaxWidth()) { b = it }
         val bv = b.toIntOrNull()?.takeIf { it in 25..60 }
         if (bv == null) Text("Use um valor de 25 a 60.", color = Amber)
-        val hv = h.replace(',', '.').toDoubleOrNull()
-        val rv = r.replace(',', '.').toDoubleOrNull()
-        GlassButton("Salvar limites", Modifier.padding(top = 10.dp), enabled = hv != null && hv > 0 && rv != null && rv > 0 && bv != null) { vm.setLimits(hv!!, rv!!, bv!!) }
+        GlassButton("Salvar", Modifier.padding(top = 10.dp), enabled = bv != null) { vm.setReturnBattery(bv!!) }
     }
     Glass(Modifier.fillMaxWidth()) {
         Title("Satélite HD")

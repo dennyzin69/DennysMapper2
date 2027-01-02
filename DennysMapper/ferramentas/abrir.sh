@@ -24,14 +24,14 @@ back() { adb shell input keyevent 4; sleep 2; }
 passeio() {
   p=$1; r=$2; alive || { start; sleep 10; }
   note "$r: Início" "${p}1-inicio"
-  if tap "Câmera"; then sleep 8; note "$r: Câmera" "${p}4-camera"; tap "Trocar para a bússola"; sleep 2; tap "Missão"; sleep 3; note "$r: Bússola e missão" "${p}8-bussola"; tap "Modo de visualização"; sleep 2; tap "Mapa"; sleep 6; note "$r: Voo no mapa" "${p}5-voo"
+  if tap "Câmera"; then sleep 8; note "$r: Câmera" "${p}4-camera"; tap "Configuração"; sleep 2; tap "Voo"; sleep 3; note "$r: Configuração de voo" "${p}8-config"; tap "Missão"; sleep 3; note "$r: Missão" "${p}12-missao"; tap "Missão"; sleep 1; tap "Modo de visualização"; sleep 2; tap "Mapa"; sleep 6; note "$r: Voo no mapa" "${p}5-voo"
     if tap "Áreas"; then sleep 2; note "$r: Áreas" "${p}9-areas"
       if tap "Criar mapa"; then sleep 9; note "$r: Criar mapa" "${p}3-criar"; tap "Cancelar"; sleep 1; back; else echo "- ❌ $r: Criar mapa não abriu" >> "$report"; fi
     else echo "- ❌ $r: Áreas não abriu" >> "$report"; fi
     if tap "Pontos"; then sleep 2; note "$r: Pontos" "${p}7-pontos"; else echo "- ❌ $r: Pontos não abriu" >> "$report"; fi
     back
   else echo "- ❌ $r: Câmera não abriu" >> "$report"; fi
-  if tap "Clientes"; then sleep 3; note "$r: Clientes" "${p}10-clientes"; tap "Novo cliente"; sleep 3; note "$r: Novo cliente" "${p}11-cliente"; back; back; else echo "- ❌ $r: Clientes não abriu" >> "$report"; fi
+  if tap "Mapas"; then sleep 3; note "$r: Mapas" "${p}10-clientes"; tap "Novo cliente"; sleep 3; note "$r: Novo cliente" "${p}11-cliente"; back; back; else echo "- ❌ $r: Mapas não abriu" >> "$report"; fi
   if tap "Ajustes"; then sleep 4; note "$r: Ajustes" "${p}6-ajustes"; back; else echo "- ❌ $r: Ajustes não abriu" >> "$report"; fi
 }
 # O app só trabalha na horizontal.

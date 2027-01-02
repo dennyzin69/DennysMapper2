@@ -7,6 +7,7 @@ import br.com.dennysmapper.gis.Feature
 import br.com.dennysmapper.gis.Geometry
 import br.com.dennysmapper.gis.Gis
 import br.com.dennysmapper.gis.GisFormat
+import br.com.dennysmapper.planner.SpotTarget
 import br.com.dennysmapper.planner.Autonomy
 import br.com.dennysmapper.planner.AutonomyInput
 import br.com.dennysmapper.planner.CameraProfile
@@ -197,11 +198,8 @@ class SafeFile(private val file: File) {
     }
 }
 
-/** Modelos de bússola que o usuário pode escolher. */
-enum class DialStyle(val label: String) { RING("Anel limpo"), RADAR("Radar"), HORIZON("Horizonte"), OPEN("Aberta") }
-
-/** Alcance do radar: o menor valor redondo que deixa a base dentro dele. */
-fun radarRange(distanceM: Double) = listOf(25, 50, 100, 200, 300, 500, 1000, 2000, 5000).firstOrNull { distanceM <= it } ?: 10_000
+/** Pontos da pasta como alvos de voo. Sem a altura de coleta, o ponto não pode ser seguido. */
+fun spotTargets(spots: List<Spot>): List<SpotTarget> = spots.map { s -> SpotTarget(s.point.copy(alt = null), requireNotNull(s.heightM) { "${s.name} não tem a altura de coleta" }) }
 
 /** Segundos como 2:05 ou 1:02:05. */
 fun clock(s: Int) = if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%02d:%02d".format(s / 60, s % 60)

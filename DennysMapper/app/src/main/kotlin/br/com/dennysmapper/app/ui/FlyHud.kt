@@ -6,23 +6,21 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -30,22 +28,21 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import br.com.dennysmapper.app.R
 import br.com.dennysmapper.app.UiState
-import br.com.dennysmapper.app.Wind
 import br.com.dennysmapper.app.clock
 import br.com.dennysmapper.app.flightStatus
 import br.com.dennysmapper.app.modeLetter
@@ -59,9 +56,9 @@ import kotlinx.coroutines.delay
 import java.util.Locale
 import kotlin.math.abs
 
-/** O que o quadro do canto mostra: a outra vista, a bússola, ou só um ícone. */
-enum class Mini { VIEW, COMPASS, HIDDEN }
-enum class FlyPanel(val title: String) { MISSION("Missão"), AREAS("Áreas"), POINTS("Pontos"), CAMERA("Câmera") }
+/** O quadro do canto mostra a outra vista ou só um ícone. */
+enum class Mini { VIEW, HIDDEN }
+enum class FlyPanel(val title: String) { MISSION("Missão"), AREAS("Áreas"), POINTS("Pontos"), SETUP("Configuração") }
 
 /** Texto sobre a imagem: contorno escuro em vez de fundo. */
 @Composable
@@ -69,10 +66,10 @@ private fun hud(style: TextStyle) = style.copy(shadow = Shadow(Color.Black, Offs
 
 @Composable
 private fun HudText(text: String, big: Boolean = false, color: Color = Ink) =
-    Text(text, color = color, style = hud(if (big) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium), fontWeight = FontWeight.Bold, maxLines = 1)
+    Text(text, color = color, style = hud(MaterialTheme.typography.titleMedium).copy(fontSize = if (big) 21.sp else 13.5.sp, lineHeight = if (big) 23.sp else 17.sp, letterSpacing = 0.sp), fontWeight = FontWeight.Bold, maxLines = 1)
 
 @Composable
-private fun HudIcon(@DrawableRes icon: Int, description: String, color: Color = Ink) = Icon(painterResource(icon), contentDescription = description, tint = color, modifier = Modifier.size(20.dp))
+private fun HudIcon(@DrawableRes icon: Int, description: String, color: Color = Ink) = Icon(painterResource(icon), contentDescription = description, tint = color, modifier = Modifier.size(17.dp))
 
 /** Modo e situação à esquerda; baterias, tempo, sinal e satélites à direita. */
 @Composable
@@ -87,7 +84,7 @@ fun FlyTopBar(d: DroneState, s: UiState, wide: Boolean, modifier: Modifier) {
     val numbers = @Composable {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                BatteryRing(d)
+                HudText(d.batteryPercent?.let { "$it%" } ?: "—", color = batteryColor(d))
                 val left = d.remainingS?.takeIf { d.flying == true && it in 1..5400 }
                 if (left != null) HudText("%02d'%02d\"".format(left / 60, left % 60))
             }
@@ -106,36 +103,32 @@ fun FlyTopBar(d: DroneState, s: UiState, wide: Boolean, modifier: Modifier) {
     // Graus decimais, como no KML e no Google Maps.
     val place = @Composable {
         Column {
-            listOf("Lat" to d.lat, "Lon" to d.lon).forEach { (k, v) -> Text("$k ${v?.let { "%.6f".format(Locale.US, it) } ?: "—"}", color = Ink, style = hud(MaterialTheme.typography.labelLarge), fontWeight = FontWeight.Bold, maxLines = 1) }
+            listOf("Lat" to d.lat, "Lon" to d.lon).forEach { (k, v) -> Text("$k ${v?.let { "%.6f".format(Locale.US, it) } ?: "—"}", color = Ink, style = hud(MaterialTheme.typography.labelSmall).copy(fontSize = 10.5.sp, lineHeight = 13.sp, letterSpacing = 0.sp), fontWeight = FontWeight.Bold, maxLines = 1) }
         }
     }
     if (wide) Row(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) { Box(Modifier.weight(1f)) { status() }; place(); numbers() }
     else Column(modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) { status(); Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) { numbers(); place() } }
 }
 
-/** Bateria do drone. As faixas do anel são a carga que o próprio drone calcula para pousar e para voltar. */
+private fun batteryColor(d: DroneState): Color {
+    val level = d.batteryPercent ?: return Soft
+    return if (level <= maxOf(d.batteryToLand ?: 0, 15)) Danger else if (level <= maxOf(d.batteryToHome ?: 0, 25)) Amber else Mint
+}
+
+/** Bateria do drone, de ponta a ponta no alto da tela. As faixas são a carga que o próprio drone calcula para pousar e para voltar. */
 @Composable
-private fun BatteryRing(d: DroneState) {
-    val level = d.batteryPercent
+fun BatteryBar(d: DroneState) = Canvas(Modifier.fillMaxWidth().height(6.dp).semantics { contentDescription = "Bateria do drone" }) {
+    val level = (d.batteryPercent ?: 0).coerceIn(0, 100)
     val home = (d.batteryToHome ?: 0).coerceIn(0, 100)
     val land = (d.batteryToLand ?: 0).coerceIn(0, home)
-    val color = when { level == null -> Soft; level <= maxOf(land, 15) -> Danger; level <= maxOf(home, 25) -> Amber; else -> Mint }
-    Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize()) {
-            drawCircle(Color(0x8A0B1013))
-            val w = 3.dp.toPx()
-            fun arc(from: Int, to: Int, c: Color) { if (to > from) drawArc(c, -90f + from * 3.6f, (to - from) * 3.6f, false, Offset(w / 2, w / 2), Size(size.width - w, size.height - w), style = Stroke(w)) }
-            val top = level ?: 0
-            arc(0, minOf(top, land), Danger)
-            arc(minOf(top, land), minOf(top, home), Amber)
-            arc(minOf(top, home), top, Mint)
-        }
-        Text(level?.toString() ?: "—", color = color, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-    }
+    drawRect(Color(0xFF2B3439))
+    fun part(from: Int, to: Int, c: Color) { if (to > from) drawRect(c, Offset(size.width * from / 100, 0f), Size(size.width * (to - from) / 100, size.height)) }
+    if (land == 0 && home == 0) part(0, level, batteryColor(d)) else { part(0, minOf(level, land), Danger); part(minOf(level, land), minOf(level, home), Amber); part(minOf(level, home), level, Mint) }
+    listOf(land, home).filter { it > 0 }.forEach { drawRect(Color.White, Offset(size.width * it / 100 - 1.dp.toPx(), 0f), Size(2.dp.toPx(), size.height)) }
 }
 
 @Composable
-private fun SignalBars(percent: Int?) = Canvas(Modifier.size(22.dp, 16.dp)) {
+private fun SignalBars(percent: Int?) = Canvas(Modifier.size(18.dp, 14.dp)) {
     val on = if (percent == null) 0 else ((percent + 19) / 20).coerceIn(0, 5)
     val step = size.width / 5
     for (i in 0 until 5) {
@@ -144,39 +137,55 @@ private fun SignalBars(percent: Int?) = Canvas(Modifier.size(22.dp, 16.dp)) {
     }
 }
 
-/** A ponta da seta mostra para onde o vento vai, com a frente do drone para cima, como na bússola. */
+/** Rótulo pequeno e valor, como no painel do RC Pro. */
 @Composable
-private fun WindRow(w: Wind, d: DroneState) = Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-    val color = when (d.windLevel) { 2 -> Danger; 1 -> Amber; else -> Ink }
-    val heading = d.headingDeg
-    if (w.weak) HudText("Vento fraco")
-    else {
-        if (heading != null) androidx.compose.foundation.Canvas(Modifier.size(24.dp).semantics { contentDescription = "Vento de ${w.fromLabel}" }) {
-            rotate((w.fromDeg + 180 - heading).toFloat()) {
-                val x = size.width / 2; val h = size.height; val a = h * 0.3f
-                listOf(Color(0xB3000000) to h * 0.24f, color to h * 0.13f).forEach { (c, wide) ->
-                    drawLine(c, Offset(x, h * 0.95f), Offset(x, h * 0.08f), wide, StrokeCap.Round)
-                    drawLine(c, Offset(x - a, h * 0.08f + a), Offset(x, h * 0.08f), wide, StrokeCap.Round)
-                    drawLine(c, Offset(x + a, h * 0.08f + a), Offset(x, h * 0.08f), wide, StrokeCap.Round)
-                }
-            }
-        }
-        HudText("${w.kmh} km/h", big = true, color = color)
-        HudText("de ${w.fromLabel}", color = color)
+private fun Reading(label: String, value: String, unit: String, big: Boolean = false, color: Color = Ink) {
+    Text(label, color = color, style = hud(MaterialTheme.typography.labelSmall).copy(fontSize = 9.sp, lineHeight = 11.sp), fontWeight = FontWeight.Bold, maxLines = 1)
+    Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.Bottom) {
+        HudText(value, big, color)
+        Text(unit, color = color, style = hud(MaterialTheme.typography.labelSmall).copy(fontSize = 10.sp), fontWeight = FontWeight.Bold, maxLines = 1)
     }
-    val note = listOfNotNull("estimado".takeIf { w.estimated && !w.weak }, "há ${if (w.ageS < 60) "${w.ageS} s" else "${w.ageS / 60} min"}".takeIf { w.ageS >= 5 }).joinToString(" · ")
-    if (note.isNotEmpty()) Text(note, color = Ink, style = hud(MaterialTheme.typography.labelSmall))
 }
 
-/** Altura e distância, cada uma com a sua velocidade. */
+/** Largura da janela pequena numa tela com [full] de largura. */
+private fun miniWidth(full: Dp) = (full * 0.2f).coerceIn(124.dp, 176.dp)
+
+/**
+ * Bússola no meio, embaixo, com os números dos lados. Se não couber centralizada, encosta na janela pequena em vez de cobri-la.
+ * [next] é o próximo ponto da rota e a distância em metros até ele.
+ */
 @Composable
-fun FlightReadout(d: DroneState, here: GeoPoint?, home: GeoPoint?, wind: Wind?) = Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-    if (wind != null) WindRow(wind, d)
-    val away = if (home != null && here != null) "${num(Measure.distanceM(home, here), 0)} m" else "—"
-    // Sem isto, um drone parado mostraria "-0,0".
-    val climb = d.verticalSpeed?.let { if (abs(it) < 0.05) 0.0 else it }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { HudIcon(R.drawable.dennys_height, "Altura"); HudText(num(d.heightM, "m"), big = true); HudText(num(climb, "m/s")) }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { HudIcon(R.drawable.dennys_dist, "Distância"); HudText(away, big = true); HudText(num(d.horizontalSpeed, "m/s")) }
+fun FlightOverlay(d: DroneState, here: GeoPoint?, home: GeoPoint?, phone: GeoPoint?, next: Pair<Int, Int>?, mini: Boolean, camera: Boolean) = BoxWithConstraints(Modifier.fillMaxSize()) {
+    val dial = if (maxWidth < 600.dp) 116.dp else 152.dp
+    val side = 84.dp
+    val total = dial + side * 2 + 12.dp
+    val free = if (mini) miniWidth(maxWidth) + 14.dp else 56.dp
+    val left = maxOf((maxWidth - total) / 2, free).coerceIn(0.dp, maxOf(maxWidth - total, 0.dp))
+    Row(Modifier.align(Alignment.BottomStart).offset(x = left).padding(bottom = 3.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.width(side), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Column(horizontalAlignment = Alignment.End) { Reading("VELOCIDADE", num(d.horizontalSpeed, "").trim(), "m/s", big = true) }
+            Column(horizontalAlignment = Alignment.End) { Reading("DISTÂNCIA", if (home != null && here != null) num(Measure.distanceM(home, here), 0) else "—", "m") }
+        }
+        FlightDial(d, here, home, phone, Modifier.size(dial))
+        Column(Modifier.width(side), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Column { Reading("ALTURA", num(d.heightM, "").trim(), "m", big = true) }
+            // Sem isto, um drone parado mostraria "-0,0".
+            Column { Reading("SUBIDA", num(d.verticalSpeed?.let { if (abs(it) < 0.05) 0.0 else it }, "").trim(), "m/s") }
+            if (next != null) Column { Reading("ATÉ O PONTO ${next.first}", num(next.second.toDouble(), 0), "m", color = NextColor) }
+        }
+    }
+    // Em telas estreitas os dados da câmera ficariam por cima da altura.
+    if (camera) CameraReadout(d, true, if (maxWidth >= 740.dp) Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 8.dp) else Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 40.dp))
+}
+
+/** Próximo ponto da rota, no mapa e nos números. */
+val NextColor = Color(0xFFFFD23F)
+
+/** Diminui tudo o que está dentro: letras, botões e espaços. Letra aumentada no Android não estoura a tela de voo. */
+@Composable
+fun Compact(scale: Float, content: @Composable () -> Unit) {
+    val d = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(d.density * scale, d.fontScale.coerceAtMost(1f)), content = content)
 }
 
 @Composable
@@ -191,7 +200,7 @@ fun CameraReadout(d: DroneState, wide: Boolean, modifier: Modifier, spread: Arra
     )
     items.forEach { (label, value, color) ->
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(label, color = Ink, style = hud(MaterialTheme.typography.labelSmall))
+            Text(label, color = Ink, style = hud(MaterialTheme.typography.labelSmall).copy(fontSize = 9.5.sp, lineHeight = 12.sp))
             HudText(value, color = color)
         }
     }
@@ -232,37 +241,34 @@ fun ShutterButton(video: Boolean, recording: Boolean, enabled: Boolean, onClick:
 ) { Box(Modifier.size(if (recording) 24.dp else 46.dp).clip(if (recording) RoundedCornerShape(5.dp) else CircleShape).background(if (video) Danger else Color.White)) }
 
 @Composable
-fun FlyPanelColumn(panel: FlyPanel, close: () -> Unit, modifier: Modifier, content: @Composable ColumnScope.(FlyPanel) -> Unit) = Column(modifier.background(Color(0xFF11181C)).imePadding().padding(horizontal = 10.dp)) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f)) { Title(panel.title) }
-        Box(Modifier.size(46.dp).clickable(onClick = close), contentAlignment = Alignment.Center) { Text("✕", color = Ink) }
+fun FlyPanelColumn(panel: FlyPanel, close: () -> Unit, modifier: Modifier, content: @Composable ColumnScope.(FlyPanel) -> Unit) = Box(modifier.background(Color(0xFF11181C))) {
+    Compact(0.86f) {
+        Column(Modifier.fillMaxSize().imePadding().padding(horizontal = 10.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { Title(panel.title) }
+                Box(Modifier.size(50.dp).clickable(onClick = close), contentAlignment = Alignment.Center) { Text("✕", color = Ink) }
+            }
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { content(panel) }
+        }
     }
-    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { content(panel) }
 }
 
 /**
- * Uma vista em tela cheia e, no canto inferior esquerdo, o quadro pequeno. Deslizar o dedo no quadro troca
- * a vista pequena pela bússola e volta; tocar nele troca o que está grande. Cada vista fica sempre no mesmo
- * lugar da composição, para o vídeo e o mapa não reiniciarem.
+ * Uma vista em tela cheia e, no canto inferior esquerdo, o quadro pequeno: tocar nele troca o que está grande.
+ * Cada vista fica sempre no mesmo lugar da composição, para o vídeo e o mapa não reiniciarem.
  */
 @Composable
-fun FlightViews(
-    mode: FlyView, onMode: (FlyView) -> Unit, mini: Mini, onMini: (Mini) -> Unit,
-    dial: @Composable (Modifier) -> Unit, map: @Composable (Modifier) -> Unit, camera: @Composable (Modifier) -> Unit, readout: @Composable () -> Unit,
-) = BoxWithConstraints(Modifier.fillMaxSize()) {
+fun FlightViews(mode: FlyView, onMode: (FlyView) -> Unit, mini: Mini, onMini: (Mini) -> Unit, map: @Composable (Modifier) -> Unit, camera: @Composable (Modifier) -> Unit) = BoxWithConstraints(Modifier.fillMaxSize()) {
     val fullW = maxWidth
     val fullH = maxHeight
     val wide = fullW > fullH
-    val smallW = (fullW * 0.3f).coerceIn(124.dp, 216.dp)
-    val smallH = (smallW * 0.62f).coerceIn(88.dp, 132.dp)
+    val smallW = miniWidth(fullW)
+    val smallH = smallW * 0.64f
     val split = mode == FlyView.SPLIT
-    // No dividido as duas vistas já aparecem: o quadro só pode ser a bússola.
-    val shown = if (split && mini == Mini.VIEW) Mini.COMPASS else mini
-
     @Composable
     fun Pane(isMap: Boolean, content: @Composable (Modifier) -> Unit) {
         val small = (mode == FlyView.MAP && !isMap) || (mode == FlyView.CAMERA && isMap)
-        val visible = !small || shown == Mini.VIEW
+        val visible = !small || mini == Mini.VIEW
         val place = when {
             small -> Modifier.zIndex(if (visible) 1f else -1f).align(Alignment.BottomStart).padding(8.dp).width(smallW).height(smallH)
             split && wide -> Modifier.offset(x = if (isMap) fullW / 2 else 0.dp).width(fullW / 2).fillMaxHeight()
@@ -273,9 +279,8 @@ fun FlightViews(
         // Escondida, a vista fica atrás da grande em vez de ser desmontada.
         Box(place.clip(shape).then(if (small) Modifier.border(1.dp, Color(0x88FFFFFF), shape) else Modifier)) {
             content(Modifier.fillMaxSize())
-            if (small && visible) Box(Modifier.fillMaxSize().swipe { onMini(Mini.COMPASS) }.clickable { onMode(if (isMap) FlyView.MAP else FlyView.CAMERA) }) {
-                MiniButton("–", null, "Minimizar", Modifier.align(Alignment.TopEnd)) { onMini(Mini.HIDDEN) }
-                MiniButton(null, R.drawable.dennys_compass, "Trocar para a bússola", Modifier.align(Alignment.BottomEnd)) { onMini(Mini.COMPASS) }
+            if (small && visible) Box(Modifier.fillMaxSize().clickable { onMode(if (isMap) FlyView.MAP else FlyView.CAMERA) }) {
+                MiniButton("–", Modifier.align(Alignment.TopEnd)) { onMini(Mini.HIDDEN) }
             }
         }
     }
@@ -283,39 +288,14 @@ fun FlightViews(
     Pane(true, map)
     Pane(false, camera)
 
-    val other = if (mode == FlyView.CAMERA) R.drawable.dennys_map else R.drawable.dennys_photo
-    Row(Modifier.zIndex(2f).align(Alignment.BottomStart).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Bottom) {
-        when (shown) {
-            Mini.VIEW -> Spacer(Modifier.width(smallW))
-            Mini.COMPASS -> Box(Modifier.size(136.dp).clip(RoundedCornerShape(12.dp)).background(Color(0x8A11181C)).swipe { onMini(if (split) Mini.HIDDEN else Mini.VIEW) }) {
-                dial(Modifier.align(Alignment.Center).size(122.dp))
-                MiniButton("–", null, "Minimizar", Modifier.align(Alignment.TopEnd)) { onMini(Mini.HIDDEN) }
-                if (!split) MiniButton(null, other, "Trocar pela outra vista", Modifier.align(Alignment.BottomEnd)) { onMini(Mini.VIEW) }
-            }
-            Mini.HIDDEN -> RoundButton(if (split) R.drawable.dennys_compass else other, "Mostrar o quadro", false) { onMini(if (split) Mini.COMPASS else Mini.VIEW) }
-        }
-        readout()
-    }
-}
-
-/** Deslize com curso mínimo, para não confundir com toque. A telemetria redesenha a tela sem interromper o gesto. */
-@Composable
-private fun Modifier.swipe(action: () -> Unit): Modifier {
-    val run by rememberUpdatedState(action)
-    return systemGestureExclusion().pointerInput(Unit) {
-        var total = 0f
-        detectHorizontalDragGestures(onDragStart = { total = 0f }, onDragEnd = { if (abs(total) > 36.dp.toPx()) run() }) { change, amount -> change.consume(); total += amount }
+    if (!split && mini == Mini.HIDDEN) Box(Modifier.zIndex(2f).align(Alignment.BottomStart).padding(8.dp)) {
+        RoundButton(if (mode == FlyView.CAMERA) R.drawable.dennys_map else R.drawable.dennys_photo, "Mostrar o quadro", false) { onMini(Mini.VIEW) }
     }
 }
 
 @Composable
-private fun MiniButton(text: String?, @DrawableRes icon: Int?, description: String, modifier: Modifier, onClick: () -> Unit) = Box(
-    modifier.size(32.dp).clickable(onClick = onClick), contentAlignment = Alignment.Center,
-) {
-    Box(Modifier.size(22.dp).clip(RoundedCornerShape(5.dp)).background(Color(0x99000000)), contentAlignment = Alignment.Center) {
-        if (text != null) Text(text, color = Color.White, style = MaterialTheme.typography.labelLarge)
-        if (icon != null) Icon(painterResource(icon), contentDescription = description, tint = Color.White, modifier = Modifier.size(16.dp))
-    }
+private fun MiniButton(text: String, modifier: Modifier, onClick: () -> Unit) = Box(modifier.size(32.dp).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(22.dp).clip(RoundedCornerShape(5.dp)).background(Color(0x99000000)), contentAlignment = Alignment.Center) { Text(text, color = Color.White, style = MaterialTheme.typography.labelLarge) }
 }
 
 /** Abre ao lado do botão de visualização: um toque troca o que aparece na tela. */

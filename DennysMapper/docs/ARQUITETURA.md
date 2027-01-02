@@ -1,4 +1,4 @@
-# Arquitetura (versão 0.14.0)
+# Arquitetura (versão 0.15.0)
 
 ```
 :app ─┬─ :core:planner ─── :core:geo
@@ -50,9 +50,10 @@ O Mini 3 informa o dono do comando como UNKNOWN mesmo depois de entregá-lo (iss
 | Troca de bateria e replanejamento parcial | Pronto, testado só em simulação no computador | `Session`, `SurveyPlanner` |
 | Pontos coletados com o drone, em pastas | Pastas novas na 0.11.0 | `Spot`, `PointsPanel`, `PointsScreen` |
 | Início do voo arrastando o dedo | Novo na 0.11.0, falta ver no aparelho | `Launch` |
-| Decolar e pairar a 1,5 m; vento da DJI ou estimado pela inclinação | Novo na 0.14.0. **Falta testar com o Mini 3** | `AutoFlight.lift`, `Wind` |
+| Seguir os pontos coletados; limites gravados no drone | Novo na 0.15.0. **Falta testar com o Mini 3** | `SpotPilot`, `AutoFlight.follow`, `FlightLimits` |
+| Decolar e pairar a 1,5 m | Novo na 0.14.0. **Falta testar com o Mini 3** | `AutoFlight.lift` |
 | Galeria do cartão, pausa da gravação, pouso pelo H | Novo na 0.13.0. **Falta testar com o Mini 3** | `DjiGallery`, `GalleryScreen` |
-| Clientes e propriedades; bússola à escolha | Novo na 0.13.0 | `Clients`, `ClientsScreen`, `FlightDial` |
+| Clientes e propriedades (tela Mapas); bússola com horizonte | Novo na 0.13.0 | `Clients`, `ClientsScreen`, `FlightDial` |
 | Registro de erros | Novo na 0.11.0 | `Journal`, `CrashLog` |
 | Ajustes da câmera e calibração | Pronto, falta testar com o drone | `CameraSettings`, `DjiLink` |
 | Avisos por voz | Pronto, falta ouvir no aparelho | `Announcer`, `Voice` |

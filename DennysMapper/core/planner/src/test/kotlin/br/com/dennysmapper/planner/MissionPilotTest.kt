@@ -63,6 +63,21 @@ class MissionPilotTest {
         return if (inside) 0.0 else d
     }
 
+    @Test fun giraPeloLadoMaisCurto() {
+        val params = SurveyParams(heightM = 50.0, speedMs = 6.0)
+        val plan = SurveyPlanner.plan(rect, params)
+        val goal = f.toLocal(plan.blocks[0].waypoints[0].point)
+        val p = Vec2(goal.x - 60, goal.y - 60) // o início fica a 45° do norte
+        for ((heading, side) in listOf(315.0 to 1, 135.0 to -1, 0.0 to 1, 90.0 to -1)) {
+            val run = fly(plan, params, Drone(p, 50.0, heading, Random(1)), maxS = 12.0)
+            val rates = run.steps.map { it.second.command.yawRateDeg }.takeWhile { true }.filter { abs(it) > 5 }
+            assertTrue("proa $heading", rates.isNotEmpty() && rates.all { it * side > 0 })
+        }
+        // Com a bússola oscilando em volta de meia-volta, não muda de lado.
+        val t = Turner(); val first = t.turn(180.0, 1.0)
+        repeat(50) { assertTrue(t.turn(180.0, if (it % 2 == 0) 359.0 else 1.0) * first > 0) }
+    }
+
     @Test fun completaAMissaoESemSairDaArea() {
         for (area in listOf(rect, u)) for (az in listOf(null, 33.0)) {
             val params = SurveyParams(heightM = 60.0, speedMs = 6.0, azimuthDeg = az, marginM = 5.0)

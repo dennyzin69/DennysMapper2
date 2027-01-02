@@ -86,7 +86,7 @@ fun NameDialog(title: String, label: String, start: String, close: () -> Unit, s
 }
 
 @Composable
-fun PointsPanel(vm: AppViewModel, s: UiState, d: DroneState, go: (Screen) -> Unit) {
+fun PointsPanel(vm: AppViewModel, s: UiState, d: DroneState, go: (Screen) -> Unit, follow: () -> Unit) {
     FolderPicker(vm, s)
     val f = s.folder ?: return
     Glass(Modifier.fillMaxWidth()) {
@@ -94,6 +94,7 @@ fun PointsPanel(vm: AppViewModel, s: UiState, d: DroneState, go: (Screen) -> Uni
         Text("${s.folderSpots.size} pontos", color = Soft, modifier = Modifier.padding(bottom = 8.dp))
         GlassButton(if (s.collecting) "Parando para marcar…" else "Coletar ponto aqui", Modifier.fillMaxWidth(), enabled = d.flying == true && !s.collecting, active = d.flying == true) { vm.collectSpot() }
         if (d.flying != true) Text("Decole para coletar.", color = Soft, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
+        if (s.folderSpots.isNotEmpty()) GlassButton("Seguir pontos", Modifier.fillMaxWidth().padding(top = 8.dp), enabled = !s.collecting) { follow() }
         GlassButton("Ver lista, criar talhão e exportar", Modifier.fillMaxWidth().padding(top = 8.dp)) { go(Screen.POINTS) }
     }
 }

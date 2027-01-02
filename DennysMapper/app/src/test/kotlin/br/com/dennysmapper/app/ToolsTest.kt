@@ -57,19 +57,11 @@ class ToolsTest {
         assertEquals(listOf("Motores desligados"), v.update(DroneState(aircraftConnected = true, motorsOn = false), AutoStatus(), 300).phrases.map { it.text })
     }
 
-    @Test fun vento() {
-        val air = DroneState(aircraftConnected = true, flying = true, horizontalSpeed = 0.1, verticalSpeed = 0.0, headingDeg = 90.0, pitchDeg = 0.0, rollDeg = 0.0, aircraftModel = "DJI Mini 3")
-        fun measure(d: DroneState): Wind? { val m = WindMeter(); var w: Wind? = null; repeat(60) { w = m.update(d, 1000L + it * 100) }; return w }
-        // De frente para o leste com o nariz baixo: segura vento que vem do leste.
-        measure(air.copy(pitchDeg = -10.0))!!.let { assertEquals("L", it.fromLabel); assertTrue(it.estimated && !it.weak && it.speedMs in 6.0..9.0) }
-        // Inclinado para a direita, que é o sul.
-        assertEquals("S", measure(air.copy(rollDeg = 10.0))!!.fromLabel); assertEquals("N", measure(air.copy(rollDeg = -10.0))!!.fromLabel); assertEquals("O", measure(air.copy(pitchDeg = 10.0))!!.fromLabel)
-        assertTrue(measure(air.copy(pitchDeg = -0.5))!!.weak)
-        assertNull(measure(air.copy(pitchDeg = -10.0, horizontalSpeed = 5.0))); assertNull(measure(air.copy(flying = false)))
-        assertEquals(Wind(5.0, 45, false), measure(air.copy(windSpeed = 5.0, windFrom = "NORTH_EAST", pitchDeg = 10.0)))
-        // Andando, guarda a última medida e diz a idade.
-        val m = WindMeter(); repeat(60) { m.update(air.copy(pitchDeg = -10.0), 1000L + it * 100) }
-        m.update(air.copy(pitchDeg = -25.0, horizontalSpeed = 8.0), 36_900).let { assertEquals("L", it!!.fromLabel); assertEquals(30, it.ageS) }
+    @Test fun pontosParaSeguir() {
+        val p = GeoPoint(-5.0, -45.0)
+        val t = spotTargets(listOf(Spot("Ponto 1", p, 12.0, 15, 1), Spot("Ponto 2", p, 30.5, 15, 2)))
+        assertEquals(listOf(12.0, 30.5), t.map { it.heightM })
+        assertTrue(runCatching { spotTargets(listOf(Spot("Ponto 1", p, null, 15, 1))) }.exceptionOrNull()!!.message!!.contains("Ponto 1"))
     }
 
     @Test fun cadastroDeClientes() {
@@ -81,7 +73,7 @@ class ToolsTest {
         assertEquals(listOf("Ana", "Bruno"), allClients(listOf(Client("Ana", "1")), areas).map { it.name })
         assertEquals("1", allClients(listOf(Client("Ana", "1")), areas)[0].phone)
         assertEquals(listOf("Boa Vista", "Santa Fé"), c.allFarms(areas)); assertEquals(listOf("Roça"), Client("Ana").allFarms(areas))
-        assertEquals(100, radarRange(87.0)); assertEquals(25, radarRange(0.0)); assertEquals("02:05", clock(125)); assertEquals("1:00:01", clock(3601))
+        assertEquals("02:05", clock(125)); assertEquals("1:00:01", clock(3601))
     }
 
     @Test fun pastasDePontos() {

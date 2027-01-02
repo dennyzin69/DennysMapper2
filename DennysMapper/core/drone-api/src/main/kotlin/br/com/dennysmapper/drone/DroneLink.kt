@@ -93,6 +93,14 @@ data class DroneState(
     /** Câmera no modo de vídeo. null = não informado. */
     val videoMode: Boolean? = null,
     val returnHeightM: Int? = null,
+    /** Limites gravados no drone. Valem também no voo manual. */
+    val heightLimitM: Int? = null,
+    val distanceLimitM: Int? = null,
+    /** Desligado, o drone não limita a distância. */
+    val distanceLimitOn: Boolean? = null,
+    val heightLimitRange: IntRange? = null,
+    val distanceLimitRange: IntRange? = null,
+    val returnHeightRange: IntRange? = null,
     /** O que o drone faz ao perder o sinal do controle. */
     val lostSignalAction: String? = null,
     val camera: Map<CameraSetting, String> = emptyMap(),
@@ -151,6 +159,8 @@ interface DroneLink {
     fun startReturnHome(done: CommandResult)
     fun stopReturnHome(done: CommandResult)
     fun takeOff(done: CommandResult)
+    /** Grava no drone a altura máxima, a distância máxima e a altura de retorno, em metros. */
+    fun setFlightLimits(height: Int, distance: Int, returnHeight: Int, done: CommandResult) = done("Não disponível")
     fun stopTakeOff(done: CommandResult) = done("Não disponível")
     fun startLanding(done: CommandResult) = done("Pouso não disponível")
     fun stopLanding(done: CommandResult) = done("Pouso não disponível")

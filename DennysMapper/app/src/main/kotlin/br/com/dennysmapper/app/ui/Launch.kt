@@ -45,11 +45,11 @@ fun LaunchDialog(s: UiState, d: DroneState, ok: () -> Unit, cancel: () -> Unit) 
 
 /** Segundo passo: só vale arrastar do começo ao fim e soltar lá. Soltar antes volta ao início. */
 @Composable
-fun SlideToFly(label: String, modifier: Modifier, hint: String? = null, done: () -> Unit, cancel: () -> Unit) {
+fun SlideToFly(label: String, modifier: Modifier, hint: String? = null, done: () -> Unit, timeoutMs: Long = 20_000, cancel: () -> Unit) {
     val finish by rememberUpdatedState(done)
     val giveUp by rememberUpdatedState(cancel)
     // Esquecido na tela, some: um toque sem querer não pode decolar o drone.
-    LaunchedEffect(Unit) { delay(20_000); giveUp() }
+    LaunchedEffect(Unit) { delay(timeoutMs); giveUp() }
     Column(modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(24.dp)).background(Color(0xF011181C)).padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         if (hint != null) Text(hint, color = Ink, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.width(300.dp).padding(bottom = 10.dp))
         BoxWithConstraints(Modifier.width(300.dp).height(58.dp).clip(CircleShape).background(Color(0xFF22302C)).border(1.dp, Mint, CircleShape)) {

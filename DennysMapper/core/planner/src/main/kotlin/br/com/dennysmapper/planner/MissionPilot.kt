@@ -47,6 +47,8 @@ class MissionPilot(
     private val frame = LocalFrame.around(block.waypoints.map { it.point })
     private val points = block.waypoints.map { frame.toLocal(it.point) }
     private var target = 0
+    /** Ponto do bloco para onde o drone está indo. */
+    val next: Int get() = target
     private var from: Vec2? = null
     private var phase = PilotPhase.CLIMB
     private var nextPhoto = 0.0
@@ -60,6 +62,7 @@ class MissionPilot(
     /** Direção da frente do drone no trecho atual: ele voa sempre de frente, nunca de ré. */
     private var course = 0.0
     private var aligned = false
+    private val turner = Turner()
 
     private fun bearing(a: Vec2, b: Vec2) = (atan2(b.x - a.x, b.y - a.y) * 180 / PI + 360) % 360
 
@@ -103,13 +106,13 @@ class MissionPilot(
             p.distanceTo(points[0]) > 10 || points.size < 2 -> bearing(p, points[0])
             else -> bearing(points[0], points[1])
         }
-        val turn = angle(course - i.headingDeg)
+        val turn = turner.turn(course, i.headingDeg)
         val yaw = if (abs(turn) < 1) 0.0 else (turn * 1.2).coerceIn(-MAX_YAW, MAX_YAW)
 
         when (phase) {
             // Primeiro a altura, parado no lugar: nunca atravessar a área baixo demais.
             PilotPhase.CLIMB -> {
-                if (abs(heightM - i.heightM) < HEIGHT_TOLERANCE) { phase = PilotPhase.ALIGN; reset() }
+                if (abs(heightM - i.heightM) < HEIGHT_TOLERANCE) { phase = PilotPhase.ALIGN; turner.reset(); reset() }
                 else if (!progress(abs(heightM - i.heightM), i.dtS, 0.5)) return fail("O drone não está chegando à altura da missão")
                 return out(PilotCommand(vUp = up))
             }
@@ -171,6 +174,7 @@ class MissionPilot(
             from = goal
             target++
             course = legCourse()
+            turner.reset()
             aligned = false
             reset()
             if (surveying) {

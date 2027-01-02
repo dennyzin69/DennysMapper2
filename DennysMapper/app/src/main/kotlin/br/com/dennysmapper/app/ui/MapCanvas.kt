@@ -129,6 +129,8 @@ fun MapCanvas(
     phone: PhoneFix? = null,
     done: List<Strip> = emptyList(),
     spots: List<Spot> = emptyList(),
+    /** Os pontos são uma rota, e não o contorno de uma área. */
+    following: Boolean = false,
     onTap: (GeoPoint) -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -283,15 +285,16 @@ fun MapCanvas(
         fun mark(p: GeoPoint, color: String) = Feature(Geometry.Point(p.copy(alt = null)), null, mapOf("cor" to color))
         val home = drone?.let { d -> if (d.homeLat != null && d.homeLon != null) GeoPoint(d.homeLat!!, d.homeLon!!) else null }
         put("dm-casa", listOfNotNull(home?.let { Feature(Geometry.Point(it)) }))
-        put("dm-marcas", listOfNotNull(start?.let { mark(it, "#5BD6A8") }, next?.let { mark(it, "#FFB84D") }))
+        put("dm-marcas", listOfNotNull(start?.let { mark(it, "#5BD6A8") }, next?.let { mark(it, "#FFD23F") }))
     }
     LaunchedEffect(style, done) { put("dm-feito", done.flatMap { line(listOf(it.a.copy(alt = null), it.b.copy(alt = null))) }) }
-    LaunchedEffect(style, spots) {
+    LaunchedEffect(style, spots, following) {
         val s = style ?: return@LaunchedEffect
-        put("dm-coleta-l", if (spots.size < 2) emptyList() else line(spots.map { it.point } + if (spots.size > 2) listOf(spots[0].point) else emptyList()))
+        put("dm-coleta-l", if (spots.size < 2) emptyList() else line(spots.map { it.point } + if (spots.size > 2 && !following) listOf(spots[0].point) else emptyList()))
         put("dm-coleta", spots.mapIndexed { i, p ->
-            val image = "coleta-${i + 1}"
-            if (s.isFullyLoaded) s.addImage(image, badge("${i + 1}", 0xFFC8F05A.toInt(), 0xFF0B1013.toInt(), 26, density))
+            val tall = p.heightM?.takeIf { following }?.let { "${num(it, 0)} m" }
+            val image = "coleta-${i + 1}-${tall.orEmpty()}"
+            if (s.isFullyLoaded) s.addImage(image, badge("${i + 1}", 0xFFC8F05A.toInt(), 0xFF0B1013.toInt(), 26, density).let { b -> if (tall == null) b else under(b, tall, density) })
             Feature(Geometry.Point(p.point), null, mapOf("img" to image))
         })
     }
@@ -372,6 +375,21 @@ private fun badge(text: String, fill: Int, ink: Int, dp: Int, k: Float): Bitmap 
         paint.color = fill; drawCircle(c, c, c * 0.8f, paint)
         paint.color = ink; paint.textSize = c * if (text.length > 2) 0.8f else 1.1f; paint.isFakeBoldText = true; paint.textAlign = Paint.Align.CENTER
         drawText(text, c, c - (paint.ascent() + paint.descent()) / 2, paint)
+    }
+    return b
+}
+
+/** A altura embaixo do número. A imagem cresce igual para os dois lados, para o número continuar em cima do ponto. */
+private fun under(mark: Bitmap, text: String, k: Float): Bitmap {
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 11 * k; isFakeBoldText = true; textAlign = Paint.Align.CENTER }
+    val w = maxOf(mark.width.toFloat(), paint.measureText(text) + 12 * k)
+    val tag = 16 * k
+    val b = Bitmap.createBitmap(w.toInt(), (mark.height + 2 * (tag + 2 * k)).toInt(), Bitmap.Config.ARGB_8888)
+    val top = b.height - tag
+    Canvas(b).apply {
+        drawBitmap(mark, (w - mark.width) / 2, (b.height - mark.height) / 2f, null)
+        paint.color = 0xD90B1013.toInt(); drawRoundRect(RectF(0f, top, w, b.height.toFloat()), 5 * k, 5 * k, paint)
+        paint.color = android.graphics.Color.WHITE; drawText(text, w / 2, top + tag / 2 - (paint.ascent() + paint.descent()) / 2, paint)
     }
     return b
 }

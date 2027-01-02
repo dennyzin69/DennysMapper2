@@ -205,6 +205,45 @@ class AutoFlightTest {
         val x = Fake(); x.state.value = x.state.value.copy(satellites = 5); assertTrue(AutoFlight(x).lift(x.now, limits) != null); assertFalse(x.taking)
     }
 
+    private val spots = listOf(Triple(10, 20, 12.0), Triple(60, 25, 12.0), Triple(70, 80, 30.0), Triple(0, 60, 6.0)).map { (x, y, h) -> SpotTarget(f.toGeo(Vec2(x.toDouble(), y.toDouble())), h) }
+
+    @Test fun seguePontosCadaUmNaSuaAltura() {
+        for (action in SpotAction.entries) {
+            val d = Fake(); val a = AutoFlight(d); val seen = HashMap<Int, Double>(); var low = 99.0
+            assertNull(a.follow(SpotJob(spots, action), d.now, limits))
+            repeat(12000) {
+                a.tick(d.now, limits)
+                if (!a.status.phase.active) return@repeat
+                val n = a.status.next - 1
+                if (n >= 0) { val away = d.p.distanceTo(f.toLocal(spots[n].point)); if (a.status.step.startsWith("No ponto")) { assertTrue(away < 2.5); seen[n] = d.h } else if (hypot(d.vx, d.vy) > 2) low = min(low, d.h) }
+                d.advance()
+            }
+            assertEquals(a.status.message, AutoPhase.IDLE, a.status.phase); assertTrue(a.status.message!!, a.status.message!!.startsWith("Último ponto"))
+            spots.forEachIndexed { i, s -> assertTrue("altura no ponto ${i + 1}: ${seen[i]}", abs(s.heightM - seen[i]!!) < 1) }
+            assertTrue("andou baixo: $low", low > 10.5)
+            assertEquals(if (action == SpotAction.PHOTO) 4 else 0, d.photos); assertEquals(1, d.goHomeCalls); assertNull(a.nextSpot())
+        }
+    }
+
+    @Test fun pontosParamEContinuam() {
+        val d = Fake(); val a = AutoFlight(d)
+        a.follow(SpotJob(spots, SpotAction.PASS), d.now, limits)
+        assertTrue(run(a, d, 300) { a.status.next == 3 && a.status.nextM in 1..40 })
+        d.state.value = d.state.value.copy(stick = 0.5); a.tick(d.now, limits)
+        assertFalse(a.status.phase.active); assertEquals(2, a.nextSpot()); d.state.value = d.state.value.copy(stick = 0.0); settle(a, d, 5); assertFalse(d.control); assertEquals(0, d.goHomeCalls)
+        assertNull(a.follow(SpotJob(spots, SpotAction.PASS, 2), d.now, limits)); a.tick(d.now, limits); assertEquals(3, a.status.next)
+        assertTrue(run(a, d, 400)); assertTrue(a.status.message!!.startsWith("Último ponto"))
+        val x = Fake(); assertTrue(AutoFlight(x).follow(SpotJob(listOf(spots[0].copy(heightM = 1.0)), SpotAction.PASS), x.now, limits)!!.contains("baixo demais"))
+        val y = Fake(); assertTrue(AutoFlight(y).follow(SpotJob(listOf(spots[0].copy(heightM = 200.0)), SpotAction.PASS), y.now, limits) != null); assertFalse(y.taking)
+    }
+
+    @Test fun distanciaAteOProximoPonto() {
+        val d = Fake(); val a = AutoFlight(d); a.start(job(plan), d.now, limits)
+        val route = plan.route(); val order = ArrayList<Int>()
+        run(a, d) { val s = a.status; if (s.next > 0) { if (order.lastOrNull() != s.next) order += s.next; val here = GeoPoint(d.state.value.lat!!, d.state.value.lon!!); assertEquals(Measure.distanceM(here, route[s.next - 1]), s.nextM.toDouble(), 2.0) }; !s.phase.active }
+        assertEquals((1..route.size).toList(), order); assertEquals(0, a.status.next)
+    }
+
     @Test fun naoComecaSemCondicoes() {
         fun blocked(change: DroneState.() -> DroneState): String { val d = Fake(); d.state.value = d.state.value.change(); val a = AutoFlight(d); val e = a.start(job(plan), d.now, limits); assertEquals(AutoPhase.IDLE, a.status.phase); assertFalse(d.taking || d.control); return e!! }
         blocked { copy(batteryPercent = 40) }; blocked { copy(satellites = null) }; blocked { copy(homeSet = false) }; blocked { copy(aircraftConnected = false) }

@@ -33,6 +33,7 @@ import dji.sdk.keyvalue.value.camera.PhotoIntervalShootSettings
 import dji.sdk.keyvalue.value.camera.PhotoRatio
 import dji.sdk.keyvalue.value.common.ComponentIndexType
 import dji.sdk.keyvalue.value.common.EmptyMsg
+import dji.sdk.keyvalue.value.common.IntValueConfig
 import dji.sdk.keyvalue.value.common.LocationCoordinate2D
 import dji.sdk.keyvalue.value.flightcontroller.FlightControlAuthority
 import dji.sdk.keyvalue.value.flightcontroller.FlightControlAuthorityChangeReason
@@ -195,6 +196,12 @@ object DjiLink : DroneLink {
         camera(CameraSetting.EV, CameraKey.KeyExposureCompensation, CameraKey.KeyExposureCompensationRange)
         on(CameraKey.KeyCameraStorageInfos, main) { i -> copy(photosLeft = i?.cameraStorageInfoList.orEmpty().firstOrNull { it.storageType == i?.currentStorageType }?.availablePhotoCount) }
         on(FlightControllerKey.KeyGoHomeHeight) { copy(returnHeightM = it) }
+        on(FlightControllerKey.KeyHeightLimit) { copy(heightLimitM = it) }
+        on(FlightControllerKey.KeyDistanceLimit) { copy(distanceLimitM = it) }
+        on(FlightControllerKey.KeyDistanceLimitEnabled) { copy(distanceLimitOn = it) }
+        on(FlightControllerKey.KeyHeightLimitRange) { copy(heightLimitRange = range(it)) }
+        on(FlightControllerKey.KeyDistanceLimitRange) { copy(distanceLimitRange = range(it)) }
+        on(FlightControllerKey.KeyGoHomeHeightRange) { copy(returnHeightRange = range(it)) }
         on(FlightControllerKey.KeyFailsafeAction) { copy(lostSignalAction = it?.name) }
         on(RemoteControllerKey.KeyBatteryInfo) { copy(controllerBattery = it?.batteryPercent?.takeIf { p -> p in 0..100 }) }
         on(RemoteControllerKey.KeyPauseButtonDown) { copy(pausePressed = it == true) }
@@ -222,6 +229,8 @@ object DjiLink : DroneLink {
             addAvailableCameraUpdatedListener(cameras)
         }
     }
+
+    private fun range(c: IntValueConfig?): IntRange? { val a = c?.min; val b = c?.max; return if (a != null && b != null && b > a) a..b else null }
 
     /** DJI_MINI_3 -> DJI Mini 3 */
     private fun String.pretty() = split('_').joinToString(" ") { w -> if (w == "DJI" || w.length <= 2) w else w.lowercase().replaceFirstChar { it.uppercase() } }
@@ -310,6 +319,16 @@ object DjiLink : DroneLink {
     }
 
     override fun takeOff(done: CommandResult) = ready(done) { act(FlightControllerKey.KeyStartTakeoff, null, done) }
+
+    override fun setFlightLimits(height: Int, distance: Int, returnHeight: Int, done: CommandResult) = ready(done) {
+        fun <T> put(name: String, info: DJIKeyInfo<T>, v: T, next: () -> Unit) =
+            KeyManager.getInstance().setValue(KeyTools.createKey(info), v, simple({ e -> done(e?.let { "$name: $it" }) }, next))
+        fun height(next: () -> Unit) = put("altura máxima", FlightControllerKey.KeyHeightLimit, height, next)
+        fun home(next: () -> Unit) = put("altura do RTH", FlightControllerKey.KeyGoHomeHeight, returnHeight, next)
+        val far = { put("limite de distância", FlightControllerKey.KeyDistanceLimitEnabled, true) { put("distância máxima", FlightControllerKey.KeyDistanceLimit, distance) { done(null) } } }
+        // A altura de retorno nunca pode passar da máxima, nem entre uma gravação e outra.
+        if (height >= (_state.value.returnHeightM ?: 0)) height { home(far) } else home { height(far) }
+    }
 
     override fun stopTakeOff(done: CommandResult) = ready(done) { act(FlightControllerKey.KeyStopTakeoff, null, done) }
 

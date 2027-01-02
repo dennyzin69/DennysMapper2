@@ -2,7 +2,6 @@ package br.com.dennysmapper.app.ui
 
 import android.app.Activity
 import androidx.activity.compose.BackHandler
-import androidx.annotation.DrawableRes
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -49,7 +48,7 @@ import br.com.dennysmapper.drone.DroneState
 import br.com.dennysmapper.drone.SdkPhase
 import kotlinx.coroutines.delay
 
-enum class Screen(val title: String) { HOME("Início"), FLY("Voo"), PLANS("Planos de voo"), MAP("Mapa"), PLAN("Plano de voo"), SETTINGS("Ajustes"), POINTS("Coletar pontos"), CLIENTS("Clientes"), GALLERY("Galeria") }
+enum class Screen(val title: String) { HOME("Início"), FLY("Voo"), PLANS("Planos de voo"), MAP("Mapa"), PLAN("Plano de voo"), SETTINGS("Ajustes"), POINTS("Coletar pontos"), CLIENTS("Mapas"), GALLERY("Galeria") }
 
 @Composable
 fun AppShell(vm: AppViewModel = viewModel()) {
@@ -102,7 +101,7 @@ fun AppShell(vm: AppViewModel = viewModel()) {
                 }
                 Crossfade(screen, Modifier.weight(1f), label = "tela") { t ->
                     when (t) {
-                        Screen.HOME -> HomeScreen(s, d, wide) { to, cam -> camera = cam; go(to) }
+                        Screen.HOME -> HomeScreen { to, cam -> camera = cam; go(to) }
                         Screen.FLY -> FlyScreen(vm, s, d, camera, ::back) { camera = it == Screen.GALLERY; go(it) }
                         Screen.PLANS -> PlansScreen(vm, s, ::go)
                         Screen.MAP -> MapsScreen(vm, s, d) { go(Screen.PLAN) }
@@ -185,42 +184,25 @@ fun connectionText(d: DroneState) = when {
     else -> "Conecte o controle ao celular pelo cabo USB"
 }
 
+/** Só a logo e os três caminhos. A situação do drone fica na tela de voo e nos Ajustes. */
 @Composable
-private fun HomeScreen(s: UiState, d: DroneState, wide: Boolean, go: (Screen, Boolean) -> Unit) = ScrollScreen {
-    val cards = @Composable {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            HomeCard("Câmera", if (d.aircraftConnected) "Mapa e voo" else "Drone desconectado", R.drawable.dennys_fly, Modifier.weight(1f)) { go(Screen.FLY, true) }
-            HomeCard("Clientes", s.everyClient.size.let { if (it == 0) "Propriedades e áreas" else "$it cadastrados" }, R.drawable.dennys_client, Modifier.weight(1f)) { go(Screen.CLIENTS, false) }
-            HomeCard("Ajustes", "Botões, voz e mapa", R.drawable.dennys_settings, Modifier.weight(1f)) { go(Screen.SETTINGS, false) }
+private fun HomeScreen(go: (Screen, Boolean) -> Unit) = BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF07090B)).padding(horizontal = 24.dp, vertical = 10.dp)) {
+    val items = listOf(Triple("Câmera", R.drawable.dennys_photo, Screen.FLY), Triple("Mapas", R.drawable.dennys_map, Screen.CLIENTS), Triple("Ajustes", R.drawable.dennys_tune, Screen.SETTINGS))
+    val wide = maxWidth > maxHeight
+    val logo = if (wide) minOf(maxHeight - 60.dp, maxWidth * 0.34f, 320.dp) else minOf(maxWidth * 0.6f, 260.dp)
+    val tall = if (wide) ((logo - 28.dp) / 3).coerceIn(60.dp, 96.dp) else 76.dp
+    val buttons = @Composable {
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            items.forEach { (name, icon, to) ->
+                Row(Modifier.fillMaxWidth().height(tall).clip(RoundedCornerShape(24.dp)).background(Color(0xFF232C31)).clickable { go(to, to == Screen.FLY) }.padding(horizontal = 30.dp), horizontalArrangement = Arrangement.spacedBy(22.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(painterResource(icon), contentDescription = null, tint = Color.White, modifier = Modifier.size(34.dp))
+                    Text(name, color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+            }
         }
     }
-    val gear = @Composable {
-        Glass(Modifier.fillMaxWidth()) {
-            Title("Equipamento")
-            Text(connectionText(d), color = if (d.sdk == SdkPhase.FAILED) Amber else Soft, modifier = Modifier.padding(vertical = 8.dp))
-            if (d.controllerConnected) MetricGrid(listOf(
-                "Drone" to (d.batteryPercent?.let { "$it%" } ?: "—"), "Controle" to (d.controllerBattery?.let { "$it%" } ?: "—"), "Satélites" to (d.satellites?.toString() ?: "—"),
-            ), 3)
-        }
-    }
-    if (wide) Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
-        Logo(190)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) { cards(); gear() }
-    } else {
-        Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) { Logo(220) }
-        cards(); gear()
-    }
-    Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
-        Text("SkyMap ${BuildConfig.VERSION_NAME} · compilação ${BuildConfig.VERSION_CODE} de ${BuildConfig.BUILD_DATE}", color = Soft, style = MaterialTheme.typography.bodySmall)
-    }
-}
-
-@Composable
-private fun Logo(size: Int) = Image(painterResource(R.drawable.dennys_logo), contentDescription = "SkyMap Drone", modifier = Modifier.size(size.dp))
-
-@Composable
-private fun HomeCard(title: String, detail: String, @DrawableRes icon: Int, modifier: Modifier, onClick: () -> Unit) = Glass(modifier.clickable(onClick = onClick), padding = 16.dp) {
-    Icon(painterResource(icon), contentDescription = null, tint = Mint, modifier = Modifier.size(34.dp))
-    Text(title, style = MaterialTheme.typography.titleMedium, color = Ink, modifier = Modifier.padding(top = 10.dp), maxLines = 1)
-    Text(detail, color = Soft, style = MaterialTheme.typography.bodySmall, minLines = 2, maxLines = 2)
+    val mark = @Composable { Image(painterResource(R.drawable.dennys_logo), contentDescription = "SkyMap Drone", modifier = Modifier.size(logo)) }
+    if (wide) Row(Modifier.align(Alignment.Center).widthIn(max = 860.dp).fillMaxWidth().padding(bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(48.dp), verticalAlignment = Alignment.CenterVertically) { mark(); Box(Modifier.weight(1f)) { buttons() } }
+    else Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(30.dp)) { mark(); buttons() }
+    Text("SkyMap ${BuildConfig.VERSION_NAME} · compilação ${BuildConfig.VERSION_CODE}", color = Soft, style = MaterialTheme.typography.bodySmall, modifier = Modifier.align(Alignment.BottomCenter))
 }

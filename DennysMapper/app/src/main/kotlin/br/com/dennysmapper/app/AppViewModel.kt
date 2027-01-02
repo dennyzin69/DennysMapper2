@@ -21,6 +21,7 @@ import br.com.dennysmapper.gis.Feature
 import br.com.dennysmapper.gis.Geometry
 import br.com.dennysmapper.gis.Gis
 import br.com.dennysmapper.gis.GisFormat
+import br.com.dennysmapper.planner.SpotAction
 import br.com.dennysmapper.planner.Coverage
 import br.com.dennysmapper.planner.CoverageReport
 import br.com.dennysmapper.planner.Guidance
@@ -77,8 +78,11 @@ data class UiState(
     val clients: List<Client> = emptyList(),
     /** Dono da área que está sendo desenhada, quando o desenho começou no cadastro: cliente e propriedade. */
     val owner: Pair<String, String>? = null,
-    val dial: DialStyle = DialStyle.HORIZON,
-    val wind: Wind? = null,
+    /** A linha apagada pela borracha ainda pode voltar. */
+    val erased: Boolean = false,
+    val spotAction: SpotAction = SpotAction.PASS,
+    /** Pasta e ponto em que o voo pelos pontos parou. */
+    val spotStop: Pair<String, Int>? = null,
     /** Segundos das partes já gravadas, quando a gravação foi pausada. */
     val recBase: Int = 0,
     val recPaused: Boolean = false,
@@ -149,11 +153,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     @Volatile private var recording: FlightRecord? = null
     private var recordSaved = 0
     private val gestures = ButtonGestures()
-    private val windMeter = WindMeter()
+    /** Linha do voo que a borracha tirou, enquanto dá para desfazer. */
+    private var oldTrack: List<GeoPoint> = emptyList()
+    private var forget: Job? = null
+    @Volatile private var spotFolder: String? = null
 
     init {
         _state.update {
-            it.copy(maxHeight = prefs.getFloat("altura", 120f).toDouble(), maxDistance = prefs.getFloat("distancia", 500f).toDouble(), customTiles = prefs.getString("mapa", "").orEmpty(), dial = DialStyle.entries.firstOrNull { it.name == prefs.getString("bussola", null) } ?: DialStyle.HORIZON, folders = prefs.getStringSet("pastas", null).orEmpty().toSet(), returnBattery = prefs.getInt("bateria_retorno", 30), voice = prefs.getBoolean("voz", true), rc = loadRc(), form = Form(drone = DroneModel.entries.firstOrNull { it.name == prefs.getString("drone", null) } ?: DroneModel.MINI_3), volumes = Sound.entries.associateWith { k -> prefs.getInt("som_${k.name}", k.initial) })
+            it.copy(maxHeight = prefs.getFloat("altura", 120f).toDouble(), maxDistance = prefs.getFloat("distancia", 500f).toDouble(), customTiles = prefs.getString("mapa", "").orEmpty(), folders = prefs.getStringSet("pastas", null).orEmpty().toSet(), returnBattery = prefs.getInt("bateria_retorno", 30), voice = prefs.getBoolean("voz", true), rc = loadRc(), form = Form(drone = DroneModel.entries.firstOrNull { it.name == prefs.getString("drone", null) } ?: DroneModel.MINI_3), volumes = Sound.entries.associateWith { k -> prefs.getInt("som_${k.name}", k.initial) })
         }
         viewModelScope.launch {
             val r = withContext(Dispatchers.IO) {
@@ -188,7 +195,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             while (isActive) {
                 autoTick()
                 // Voz e botões são acessórios: uma falha neles não pode derrubar o app nem o voo.
-                try { announce(); buttons(); wind() } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; say("Falha nos avisos: ${e.message}") }
+                try { announce(); buttons() } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; say("Falha nos avisos: ${e.message}") }
                 delay(100)
             }
         }
@@ -388,6 +395,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun clearTrack() { _state.update { it.copy(track = emptyList()) }; saveTrack() }
 
+    /** Borracha: apaga a linha do voo, com alguns segundos para desfazer. Área, rota e fotos não mudam. */
+    fun eraseTrack() {
+        val t = _state.value.track
+        if (t.isEmpty()) return say("Não há linha para apagar")
+        oldTrack = t
+        clearTrack()
+        _state.update { it.copy(erased = true) }
+        forget?.cancel()
+        forget = viewModelScope.launch { delay(8_000); oldTrack = emptyList(); _state.update { it.copy(erased = false) } }
+    }
+
+    fun restoreTrack() {
+        forget?.cancel()
+        _state.update { it.copy(track = (oldTrack + it.track).takeLast(TRACK_MAX), erased = false) }
+        oldTrack = emptyList()
+        saveTrack()
+    }
+
     private fun onDrone(d: DroneState) {
         val link = "controle=${d.controllerConnected} drone=${d.aircraftConnected} modelo=${d.aircraftModel ?: "-"} câmera=${d.cameraConnected} sdk=${d.sdk} ${d.sdkMessage.orEmpty()}"
         trackRecording(d)
@@ -467,6 +492,29 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun pauseAuto() = auto.pause()
 
+    fun setSpotAction(a: SpotAction) = _state.update { it.copy(spotAction = a) }
+
+    private fun spotJob(s: UiState, first: Int): SpotJob { require(s.folderSpots.isNotEmpty()) { "A pasta não tem pontos" }; return SpotJob(spotTargets(s.folderSpots), s.spotAction, first.coerceIn(s.folderSpots.indices)) }
+
+    /** Avisa o que falta para seguir os pontos da pasta aberta. Devolve true se pode. */
+    fun canFollow(): Boolean {
+        val s = _state.value
+        val why = try { auto.spotObstacles(spotJob(s, 0), drone.state.value, limits(s), SystemClock.elapsedRealtime()).firstOrNull() } catch (e: IllegalArgumentException) { e.message } ?: return true
+        say("Ainda não dá para seguir os pontos: $why")
+        return false
+    }
+
+    /** Só é chamado depois de o piloto arrastar o dedo. */
+    fun followSpots(first: Int) {
+        val s = _state.value
+        val job = try { spotJob(s, first) } catch (e: IllegalArgumentException) { return say(e.message) }
+        if (s.intervalOn) toggleInterval(0.0)
+        stopGuide()
+        spotFolder = s.folder
+        _state.update { it.copy(spotStop = null) }
+        auto.follow(job, SystemClock.elapsedRealtime(), limits(s))?.let { say(it) }
+    }
+
     /** Avisa o que falta para decolar. Devolve true se pode. */
     fun canLift(): Boolean { val why = auto.liftObstacles(drone.state.value, limits(_state.value), SystemClock.elapsedRealtime()).firstOrNull() ?: return true; say("Ainda não dá para decolar: $why"); return false }
 
@@ -493,8 +541,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
 
-    private fun wind() { val w = windMeter.update(drone.state.value, SystemClock.elapsedRealtime()); if (w != _state.value.wind) _state.update { it.copy(wind = w) } }
-
     private fun autoTick() {
         val s = _state.value
         try { auto.tick(SystemClock.elapsedRealtime(), limits(s)) } catch (e: Exception) { auto.pause("Erro no voo automático: ${e.message}") }
@@ -502,6 +548,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (now == s.auto) return
         if (now.phase != s.auto.phase || now.message != s.auto.message) journal.add("Missão", "${now.phase.name} ${now.step} fotos=${now.photos}/${now.total} recusadas=${now.photoFailures} ${now.message.orEmpty()}")
         // Sem missão, o que aconteceu na decolagem aparece como aviso.
+        if (s.auto.spots && !now.phase.active) { val at = auto.nextSpot(); _state.update { it.copy(spotStop = if (at == null || spotFolder == null) null else spotFolder!! to at) } }
         if (now.phase == AutoPhase.IDLE && now.message != null && (now.message != s.auto.message || now.revision != s.auto.revision)) say(now.message)
         val base = flying
         if (base != null && now.revision != savedRevision) {
@@ -729,10 +776,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    // ---------- Aparência ----------
-
-    fun setDial(style: DialStyle) { prefs.edit().putString("bussola", style.name).apply(); _state.update { it.copy(dial = style) } }
-
     // ---------- Clientes ----------
 
     private fun saveClients() {
@@ -900,9 +943,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- Ajustes ----------
 
-    fun setLimits(height: Double, distance: Double, returnBattery: Int) {
-        prefs.edit().putInt("bateria_retorno", returnBattery).putFloat("altura", height.toFloat()).putFloat("distancia", distance.toFloat()).apply()
-        _state.update { it.copy(maxHeight = height, maxDistance = distance, returnBattery = returnBattery, message = "Limites salvos") }
+    fun setReturnBattery(percent: Int) { prefs.edit().putInt("bateria_retorno", percent).apply(); _state.update { it.copy(returnBattery = percent, message = "Salvo") } }
+
+    /** Os mesmos limites valem no app e, com o drone ligado, são gravados nele. */
+    fun setFlightLimits(height: Int, distance: Int, returnHeight: Int) {
+        if (auto.status.phase.active) return say("Pause a missão antes de mudar os limites")
+        val d = drone.state.value
+        if (returnHeight > height) return say("A altura do RTH não pode passar da altura máxima")
+        if (d.flying == true && (d.heightM ?: 0.0) > height) return say("O drone está acima dessa altura. Desça antes de diminuir o limite")
+        fun keep() {
+            prefs.edit().putFloat("altura", height.toFloat()).putFloat("distancia", distance.toFloat()).apply()
+            _state.update { it.copy(maxHeight = height.toDouble(), maxDistance = distance.toDouble()) }
+        }
+        if (!d.aircraftConnected) { keep(); return say("Limites salvos no app. A altura do RTH só é gravada com o drone ligado") }
+        drone.setFlightLimits(height, distance, returnHeight) { e -> if (e == null) { keep(); say("Limites gravados no drone") } else say("O drone não aceitou: $e") }
     }
 
 
