@@ -1,0 +1,4 @@
+02/01 13:01:08 Abertura: SkyLive 0.1.0 (101) · Android 11 · Google sdk_gphone_x86_64
+02/01 13:01:08 ERRO: Último fechamento: falha numa biblioteca nativa. crash
+02/01 13:01:57 Abertura: SkyLive 0.1.0 (101) · Android 11 · Google sdk_gphone_x86_64
+02/01 13:01:57 ERRO: Último fechamento: falha numa biblioteca nativa. crash

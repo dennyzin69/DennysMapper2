@@ -1,0 +1,164 @@
+01-02 13:00:35.234  1602  3655 I MediaProvider: Invalidating LocalCallingIdentity cache for package br.com.dennys.skylive. Reason: op android:read_external_storage
+01-02 13:00:35.234  1602  3655 I MediaProvider: Invalidating LocalCallingIdentity cache for package br.com.dennys.skylive. Reason: op android:read_external_storage
+01-02 13:00:35.260   498   554 I AppsFilter: interaction: PackageSetting{6ed6900 br.com.dennys.skylive/10167} -> PackageSetting{f13e539 com.google.android.youtube/10147} BLOCKED
+01-02 13:00:35.260   498   554 I AppsFilter: interaction: PackageSetting{6ed6900 br.com.dennys.skylive/10167} -> PackageSetting{e66277e com.google.android.googlequicksearchbox/10123} BLOCKED
+01-02 13:00:35.260   498   554 I AppsFilter: interaction: PackageSetting{6ed6900 br.com.dennys.skylive/10167} -> PackageSetting{afb64df com.android.camera2/10135} BLOCKED
+01-02 13:00:35.264   498   554 I AppsFilter: interaction: PackageSetting{6ed6900 br.com.dennys.skylive/10167} -> PackageSetting{940152c com.google.android.gm/10133} BLOCKED
+01-02 13:00:35.264   498   554 I AppsFilter: interaction: PackageSetting{6ed6900 br.com.dennys.skylive/10167} -> PackageSetting{2c49bf5 com.google.android.setupwizard/10113} BLOCKED
+01-02 13:00:35.265   498   554 I AppsFilter: interaction: PackageSetting{6ed6900 br.com.dennys.skylive/10167} -> PackageSetting{9b93d8a com.google.android.apps.wellbeing/10114} BLOCKED
+01-02 13:00:35.265   498   554 I AppsFilter: interaction: PackageSetting{6ed6900 br.com.dennys.skylive/10167} -> PackageSetting{283c266 com.google.android.apps.maps/10138} BLOCKED
+01-02 13:00:35.265   498   554 I AppsFilter: interaction: PackageSetting{6ed6900 br.com.dennys.skylive/10167} -> PackageSetting{75b6ffb com.google.android.videos/10140} BLOCKED
+01-02 13:00:35.265   498   554 I AppsFilter: interaction: PackageSetting{6ed6900 br.com.dennys.skylive/10167} -> PackageSetting{52f5818 com.google.android.apps.photos/10134} BLOCKED
+01-02 13:00:35.265   498   554 I AppsFilter: interaction: PackageSetting{6ed6900 br.com.dennys.skylive/10167} -> PackageSetting{16a2018 com.google.android.projection.gearhead/10116} BLOCKED
+01-02 13:00:35.361  1602  3655 I MediaProvider: Invalidating LocalCallingIdentity cache for package br.com.dennys.skylive. Reason: op android:read_external_storage
+01-02 13:00:35.368  1602  3655 I MediaProvider: Invalidating LocalCallingIdentity cache for package br.com.dennys.skylive. Reason: op android:read_external_storage
+01-02 13:00:35.560  1602  1602 I MediaProvider: Invalidating LocalCallingIdentity cache for package br.com.dennys.skylive. Reason: package android.intent.action.PACKAGE_ADDED
+01-02 13:00:35.566  1635  1635 I GsaVoiceInteractionSrv: O received Intent { act=android.intent.action.PACKAGE_ADDED dat=package:br.com.dennys.skylive flg=0x4000010 (has extras) }
+01-02 13:00:35.577   694   694 D AvrcpMediaPlayerList: Name of package changed: br.com.dennys.skylive
+01-02 13:00:36.544   498  1815 I ActivityTaskManager: START u0 {flg=0x10000000 cmp=br.com.dennys.skylive/.MainActivity} from uid 2000
+01-02 13:00:36.870   498   538 I ActivityManager: Start proc 4987:br.com.dennys.skylive/u0a167 for pre-top-activity {br.com.dennys.skylive/br.com.dennys.skylive.MainActivity}
+01-02 13:00:36.963   694   694 D AvrcpMediaPlayerList: Name of package changed: br.com.dennys.skylive
+01-02 13:00:37.664  1154  4611 W GCM     : Unexpected forwarded intent: Intent { act=android.intent.action.PACKAGE_ADDED dat=package:br.com.dennys.skylive flg=0x4000010 cmp=com.google.android.gms/.chimera.PersistentIntentOperationService (has extras) }
+01-02 13:00:37.666  1154  4611 W GCM     : Unexpected forwarded intent: Intent { act=android.intent.action.PACKAGE_ADDED dat=package:br.com.dennys.skylive flg=0x4000010 cmp=com.google.android.gms/.chimera.PersistentIntentOperationService (has extras) }
+01-02 13:00:37.683  1506  3396 I ChromeSync: [Sync,SyncIntentOperation] Handling the intent: Intent { act=android.intent.action.PACKAGE_ADDED dat=package:br.com.dennys.skylive flg=0x4000010 cmp=com.google.android.gms/.chimera.GmsIntentOperationService (has extras) }.
+01-02 13:00:37.714  1506  3396 I ChromeSync: [Persistence,AffiliationManager] One of affiliation or grouping data for android://OL7bcCLx9G3T_eP_CC8GPzobB5dUodKmeM35Pqg8QDLANdgLlTJ6YHc7VOPzeC687VDDQOqZASqY4Z1P2R2cdw==@br.com.dennys.skylive/ was not found. Marking affiliation data as stale...
+01-02 13:00:38.636  1154  3862 I Fitness : OnPackageChangedOperation got intent: Intent { act=android.intent.action.PACKAGE_CHANGED dat=package:br.com.dennys.skylive flg=0x5000010 cmp=com.google.android.gms/.chimera.PersistentIntentOperationService (has extras) } [CONTEXT service_id=17 ]
+01-02 13:00:38.906  4987  4987 F libc    : Fatal signal 11 (SIGSEGV), code 2 (SEGV_ACCERR), fault addr 0x7bc79495a5f0 in tid 4987 (.dennys.skylive), pid 4987 (.dennys.skylive)
+01-02 13:00:39.270  5029  5029 F DEBUG   : *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** ***
+01-02 13:00:39.270  5029  5029 F DEBUG   : Build fingerprint: 'google/sdk_gphone_x86_64/generic_x86_64_arm64:11/RSR1.240422.006/12134477:userdebug/dev-keys'
+01-02 13:00:39.270  5029  5029 F DEBUG   : Revision: '0'
+01-02 13:00:39.270  5029  5029 F DEBUG   : ABI: 'x86_64'
+01-02 13:00:39.270  5029  5029 F DEBUG   : Timestamp: 2027-01-02 13:00:39+0000
+01-02 13:00:39.270  5029  5029 F DEBUG   : pid: 4987, tid: 4987, name: .dennys.skylive  >>> br.com.dennys.skylive <<<
+01-02 13:00:39.270  5029  5029 F DEBUG   : uid: 10167
+01-02 13:00:39.271  5029  5029 F DEBUG   : signal 11 (SIGSEGV), code 2 (SEGV_ACCERR), fault addr 0x7bc79495a5f0
+01-02 13:00:39.271  5029  5029 F DEBUG   :     rax 00007bc79495a5f0  rbx 00007bc79495a5f0  rcx 00007bc33d82fadf  rdx 00007bc854d777f0
+01-02 13:00:39.271  5029  5029 F DEBUG   :     r8  0000000000000139  r9  00007bc33c7c462c  r10 0000000000000000  r11 0000000000000206
+01-02 13:00:39.271  5029  5029 F DEBUG   :     r12 00007bc78ca70468  r13 00000000007bc33c  r14 0000000000000139  r15 00007bc33c7c462c
+01-02 13:00:39.271  5029  5029 F DEBUG   :     rdi 00007bc854d777f0  rsi 0000000000000139
+01-02 13:00:39.271  5029  5029 F DEBUG   :     rbp 00007bca2a76d050  rsp 00007ffd46c3f528  rip 00007bc79495a5f0
+01-02 13:00:39.842  5029  5029 F DEBUG   : backtrace:
+01-02 13:00:39.842  5029  5029 F DEBUG   :       #00 pc 00000000003fe5f0  /apex/com.android.art/lib64/libart.so!libart.so (offset 0x3fb000) (art::(anonymous namespace)::CheckJNI::DeleteLocalRef(_JNIEnv*, _jobject*)) (BuildId: 7fbaf2a1a3317bd634b00eb90e32291e)
+01-02 13:00:39.842  5029  5029 F DEBUG   :       #01 pc 000000000029db02  <anonymous:7bc33d592000>
+01-02 13:00:40.730   498  1827 W BroadcastQueue: Background execution not allowed: receiving Intent { act=android.intent.action.PACKAGE_ADDED dat=package:br.com.dennys.skylive flg=0x4000010 (has extras) } to com.google.android.packageinstaller/com.android.packageinstaller.PackageInstalledReceiver
+01-02 13:00:40.730   498   537 W BroadcastQueue: Background execution not allowed: receiving Intent { act=android.intent.action.PACKAGE_ADDED dat=package:br.com.dennys.skylive flg=0x4000010 (has extras) } to com.google.android.gms/.games.chimera.GamesSystemBroadcastReceiverProxy
+01-02 13:00:40.730   498   537 W BroadcastQueue: Background execution not allowed: receiving Intent { act=android.intent.action.PACKAGE_ADDED dat=package:br.com.dennys.skylive flg=0x4000010 (has extras) } to com.google.android.gms/.gass.chimera.PackageChangeBroadcastReceiver
+01-02 13:00:40.730   498   537 W BroadcastQueue: Background execution not allowed: receiving Intent { act=android.intent.action.PACKAGE_ADDED dat=package:br.com.dennys.skylive flg=0x4000010 (has extras) } to com.google.android.gms/.chimera.GmsIntentOperationService$PersistentTrustedReceiver
+01-02 13:00:40.730   498   537 W BroadcastQueue: Background execution not allowed: receiving Intent { act=android.intent.action.PACKAGE_ADDED dat=package:br.com.dennys.skylive flg=0x4000010 (has extras) } to com.google.android.googlequicksearchbox/com.google.android.apps.gsa.googlequicksearchbox.GelStubAppWatcher
+01-02 13:00:40.730   498   537 W BroadcastQueue: Background execution not allowed: receiving Intent { act=android.intent.action.PACKAGE_ADDED dat=package:br.com.dennys.skylive flg=0x4000010 (has extras) } to com.google.android.ims/.receivers.RcsAutoStartReceiver
+01-02 13:00:40.822  1154  4611 I Fitness : OnPackageChangedOperation got intent: Intent { act=android.intent.action.PACKAGE_CHANGED dat=package:br.com.dennys.skylive flg=0x5000010 cmp=com.google.android.gms/.chimera.PersistentIntentOperationService (has extras) } [CONTEXT service_id=17 ]
+01-02 13:00:40.872   498  5089 W ActivityTaskManager:   Force finishing activity br.com.dennys.skylive/.MainActivity
+01-02 13:00:40.968   498   828 I ActivityManager: Process br.com.dennys.skylive (pid 4987) has died: fg  TOP 
+01-02 13:00:41.373   498   531 W ActivityTaskManager: Activity top resumed state loss timeout for ActivityRecord{d2c8837 u0 br.com.dennys.skylive/.MainActivity t-1 f}}
+01-02 13:00:47.721   498  5290 I PackageDexOptimizer: Running dexopt (dexoptNeeded=1) on: /data/app/~~8hBwDXLg2-VwPuOvFK_6Xw==/br.com.dennys.skylive-XtEMAb5R5NMwbHRT2q5-rg==/base.apk pkg=br.com.dennys.skylive isa=x86_64 dexoptFlags=boot_complete,debuggable,public,enable_hidden_api_checks targetFilter=verify oatDir=/data/app/~~8hBwDXLg2-VwPuOvFK_6Xw==/br.com.dennys.skylive-XtEMAb5R5NMwbHRT2q5-rg==/oat classLoaderContext=PCL[]{}
+01-02 13:00:47.722   427   513 V installd: DexInv: --- BEGIN '/data/app/~~8hBwDXLg2-VwPuOvFK_6Xw==/br.com.dennys.skylive-XtEMAb5R5NMwbHRT2q5-rg==/base.apk' ---
+01-02 13:00:47.782  5373  5373 I dex2oat32: /apex/com.android.art/bin/dex2oat32 --input-vdex-fd=-1 --output-vdex-fd=9 --updatable-bcp-packages-file=/system/etc/updatable-bcp-packages.txt --resolve-startup-const-strings=true --max-image-block-size=524288 --compiler-filter=verify --debuggable --classpath-dir=/data/app/~~8hBwDXLg2-VwPuOvFK_6Xw==/br.com.dennys.skylive-XtEMAb5R5NMwbHRT2q5-rg== --class-loader-context=PCL[]{} --generate-mini-debug-info --compact-dex-level=none --compilation-reason=boot
+01-02 13:00:52.222  5373  5373 I chatty  : uid=50167(br.com.dennys.skylive) /apex/com.android.art/bin/dex2oat32 identical 1 line
+01-02 13:00:53.270   427   513 V installd: DexInv: --- END '/data/app/~~8hBwDXLg2-VwPuOvFK_6Xw==/br.com.dennys.skylive-XtEMAb5R5NMwbHRT2q5-rg==/base.apk' (success) ---
+01-02 13:00:53.468   498  5290 I BackgroundDexOptService: Pinning optimized code {android, br.com.dennys.skylive}
+01-02 13:00:53.480   498  5290 D IorapForwardingService: onPackagesUpdated: br.com.dennys.skylive
+01-02 13:01:07.163   498  1870 I ActivityTaskManager: START u0 {flg=0x10000000 cmp=br.com.dennys.skylive/.MainActivity} from uid 2000
+01-02 13:01:07.295   498   538 I ActivityManager: Start proc 5725:br.com.dennys.skylive/u0a167 for pre-top-activity {br.com.dennys.skylive/br.com.dennys.skylive.MainActivity}
+01-02 13:01:09.697   498   536 W system_server: Failed to determine oat file name for dex location /data/app/~~8hBwDXLg2-VwPuOvFK_6Xw==/br.com.dennys.skylive-XtEMAb5R5NMwbHRT2q5-rg==/base.apk: Dalvik cache directory does not exist
+01-02 13:01:09.697   498   536 D ArtManagerInternalImpl: /data/misc/iorapd/br.com.dennys.skylive/101/br.com.dennys.skylive.MainActivity/compiled_traces/compiled_trace.pb doesn't exist
+01-02 13:01:09.755   498   536 I ActivityTaskManager: Displayed br.com.dennys.skylive/.MainActivity: +2s503ms
+01-02 13:01:14.604  5725  5756 D ProfileInstaller: Installing profile for br.com.dennys.skylive
+01-02 13:01:24.832  5817  5817 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+01-02 13:01:24.841  5817  5817 I AndroidRuntime: Using default boot image
+01-02 13:01:24.841  5817  5817 I AndroidRuntime: Leaving lock profiling enabled
+01-02 13:01:24.990  5817  5817 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+01-02 13:01:26.065  5817  5817 D AndroidRuntime: Shutting down VM
+01-02 13:01:26.589  5836  5836 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+01-02 13:01:26.591  5836  5836 I AndroidRuntime: Using default boot image
+01-02 13:01:26.591  5836  5836 I AndroidRuntime: Leaving lock profiling enabled
+01-02 13:01:26.662  5836  5836 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+01-02 13:01:27.680  5836  5836 D AndroidRuntime: Shutting down VM
+01-02 13:01:28.466  5862  5862 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+01-02 13:01:28.468  5862  5862 I AndroidRuntime: Using default boot image
+01-02 13:01:28.468  5862  5862 I AndroidRuntime: Leaving lock profiling enabled
+01-02 13:01:28.535  5862  5862 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+01-02 13:01:29.574  5862  5862 D AndroidRuntime: Shutting down VM
+01-02 13:01:30.256   498   554 I AppsFilter: interaction: PackageSetting{6ed6900 br.com.dennys.skylive/10167} -> PackageSetting{e66277e com.google.android.googlequicksearchbox/10123} BLOCKED
+01-02 13:01:30.404  5936  5936 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+01-02 13:01:30.407  5936  5936 I AndroidRuntime: Using default boot image
+01-02 13:01:30.407  5936  5936 I AndroidRuntime: Leaving lock profiling enabled
+01-02 13:01:30.627  5936  5936 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+01-02 13:01:31.646  5936  5936 D AndroidRuntime: Shutting down VM
+01-02 13:01:32.424  5993  5993 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+01-02 13:01:32.427  5993  5993 I AndroidRuntime: Using default boot image
+01-02 13:01:32.427  5993  5993 I AndroidRuntime: Leaving lock profiling enabled
+01-02 13:01:32.505  5993  5993 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+01-02 13:01:33.525  5993  5993 D AndroidRuntime: Shutting down VM
+01-02 13:01:34.232  6015  6015 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+01-02 13:01:34.234  6015  6015 I AndroidRuntime: Using default boot image
+01-02 13:01:34.234  6015  6015 I AndroidRuntime: Leaving lock profiling enabled
+01-02 13:01:34.303  6015  6015 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+01-02 13:01:35.319  6015  6015 D AndroidRuntime: Shutting down VM
+01-02 13:01:36.027  6036  6036 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+01-02 13:01:36.029  6036  6036 I AndroidRuntime: Using default boot image
+01-02 13:01:36.029  6036  6036 I AndroidRuntime: Leaving lock profiling enabled
+01-02 13:01:36.102  6036  6036 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+01-02 13:01:37.118  6036  6036 D AndroidRuntime: Shutting down VM
+01-02 13:01:37.857  6060  6060 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+01-02 13:01:37.859  6060  6060 I AndroidRuntime: Using default boot image
+01-02 13:01:37.859  6060  6060 I AndroidRuntime: Leaving lock profiling enabled
+01-02 13:01:37.925  6060  6060 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+01-02 13:01:38.943  6060  6060 D AndroidRuntime: Shutting down VM
+01-02 13:01:39.652  6084  6084 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+01-02 13:01:39.653  6084  6084 I AndroidRuntime: Using default boot image
+01-02 13:01:39.653  6084  6084 I AndroidRuntime: Leaving lock profiling enabled
+01-02 13:01:39.727  6084  6084 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+01-02 13:01:40.743  6084  6084 D AndroidRuntime: Shutting down VM
+01-02 13:01:41.454  6105  6105 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+01-02 13:01:41.456  6105  6105 I AndroidRuntime: Using default boot image
+01-02 13:01:41.456  6105  6105 I AndroidRuntime: Leaving lock profiling enabled
+01-02 13:01:41.531  6105  6105 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+01-02 13:01:42.570  6105  6105 D AndroidRuntime: Shutting down VM
+01-02 13:01:43.282  6126  6126 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+01-02 13:01:43.284  6126  6126 I AndroidRuntime: Using default boot image
+01-02 13:01:43.284  6126  6126 I AndroidRuntime: Leaving lock profiling enabled
+01-02 13:01:43.349  6126  6126 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+01-02 13:01:43.359  6126  6126 D AndroidRuntime: Shutting down VM
+01-02 13:01:45.832  6139  6139 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+01-02 13:01:45.834  6139  6139 I AndroidRuntime: Using default boot image
+01-02 13:01:45.834  6139  6139 I AndroidRuntime: Leaving lock profiling enabled
+01-02 13:01:45.901  6139  6139 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+01-02 13:01:45.904  6139  6139 D AndroidRuntime: Shutting down VM
+01-02 13:01:48.379  6154  6154 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+01-02 13:01:48.381  6154  6154 I AndroidRuntime: Using default boot image
+01-02 13:01:48.381  6154  6154 I AndroidRuntime: Leaving lock profiling enabled
+01-02 13:01:48.448  6154  6154 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+01-02 13:01:48.450  6154  6154 D AndroidRuntime: Shutting down VM
+01-02 13:01:50.924  6167  6167 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+01-02 13:01:50.926  6167  6167 I AndroidRuntime: Using default boot image
+01-02 13:01:50.926  6167  6167 I AndroidRuntime: Leaving lock profiling enabled
+01-02 13:01:50.992  6167  6167 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+01-02 13:01:52.009  6167  6167 D AndroidRuntime: Shutting down VM
+01-02 13:01:52.681   498  1624 I ActivityManager: Force stopping br.com.dennys.skylive appid=10167 user=0: from pid 6190
+01-02 13:01:52.681   498  1624 I ActivityManager: Killing 5725:br.com.dennys.skylive/u0a167 (adj 0): stop br.com.dennys.skylive due to from pid 6190
+01-02 13:01:52.685   498  1624 W ActivityTaskManager: Force removing ActivityRecord{a33186a u0 br.com.dennys.skylive/.MainActivity t10 f}}: app died, no saved state
+01-02 13:01:54.860   498  1014 I ActivityTaskManager: START u0 {flg=0x10000000 cmp=br.com.dennys.skylive/.MainActivity} from uid 2000
+01-02 13:01:54.967   498   538 I ActivityManager: Start proc 6204:br.com.dennys.skylive/u0a167 for pre-top-activity {br.com.dennys.skylive/br.com.dennys.skylive.MainActivity}
+01-02 13:01:55.650  6204  6204 F libc    : Fatal signal 11 (SIGSEGV), code 2 (SEGV_ACCERR), fault addr 0x7bc79495a5f0 in tid 6204 (.dennys.skylive), pid 6204 (.dennys.skylive)
+01-02 13:01:55.777  6228  6228 F DEBUG   : *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** ***
+01-02 13:01:55.777  6228  6228 F DEBUG   : Build fingerprint: 'google/sdk_gphone_x86_64/generic_x86_64_arm64:11/RSR1.240422.006/12134477:userdebug/dev-keys'
+01-02 13:01:55.777  6228  6228 F DEBUG   : Revision: '0'
+01-02 13:01:55.777  6228  6228 F DEBUG   : ABI: 'x86_64'
+01-02 13:01:55.777  6228  6228 F DEBUG   : Timestamp: 2027-01-02 13:01:55+0000
+01-02 13:01:55.777  6228  6228 F DEBUG   : pid: 6204, tid: 6204, name: .dennys.skylive  >>> br.com.dennys.skylive <<<
+01-02 13:01:55.777  6228  6228 F DEBUG   : uid: 10167
+01-02 13:01:55.777  6228  6228 F DEBUG   : signal 11 (SIGSEGV), code 2 (SEGV_ACCERR), fault addr 0x7bc79495a5f0
+01-02 13:01:55.777  6228  6228 F DEBUG   :     rax 00007bc79495a5f0  rbx 00007bc79495a5f0  rcx 00007bc33d82fa92  rdx 00007bc854d777f0
+01-02 13:01:55.777  6228  6228 F DEBUG   :     r8  0000000000000139  r9  00007bc33790662c  r10 0000000000000000  r11 0000000000000206
+01-02 13:01:55.777  6228  6228 F DEBUG   :     r12 00007bc78ca70468  r13 00000000007bc337  r14 0000000000000139  r15 00007bc33790662c
+01-02 13:01:55.778  6228  6228 F DEBUG   :     rdi 00007bc854d777f0  rsi 0000000000000139
+01-02 13:01:55.778  6228  6228 F DEBUG   :     rbp 00007bca24fc5050  rsp 00007ffd46c3f528  rip 00007bc79495a5f0
+01-02 13:01:55.843  6228  6228 F DEBUG   : backtrace:
+01-02 13:01:55.843  6228  6228 F DEBUG   :       #00 pc 00000000003fe5f0  /apex/com.android.art/lib64/libart.so!libart.so (offset 0x3fb000) (art::(anonymous namespace)::CheckJNI::DeleteLocalRef(_JNIEnv*, _jobject*)) (BuildId: 7fbaf2a1a3317bd634b00eb90e32291e)
+01-02 13:01:55.843  6228  6228 F DEBUG   :       #01 pc 000000000029dab5  <anonymous:7bc33d592000>
+01-02 13:01:57.035   498  2392 I ActivityManager: Process br.com.dennys.skylive (pid 6204) has died: fg  TOP 
+01-02 13:01:57.052   498   538 I ActivityManager: Start proc 6237:br.com.dennys.skylive/u0a167 for top-activity {br.com.dennys.skylive/br.com.dennys.skylive.MainActivity}
+01-02 13:01:57.765   498   536 W system_server: Failed to determine oat file name for dex location /data/app/~~8hBwDXLg2-VwPuOvFK_6Xw==/br.com.dennys.skylive-XtEMAb5R5NMwbHRT2q5-rg==/base.apk: Dalvik cache directory does not exist
+01-02 13:01:57.765   498   536 D ArtManagerInternalImpl: /data/misc/iorapd/br.com.dennys.skylive/101/br.com.dennys.skylive.MainActivity/compiled_traces/compiled_trace.pb doesn't exist
+01-02 13:01:57.817   498   536 I ActivityTaskManager: Displayed br.com.dennys.skylive/.MainActivity: +2s905ms
+01-02 13:02:02.865  6237  6270 D ProfileInstaller: Installing profile for br.com.dennys.skylive

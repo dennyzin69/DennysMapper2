@@ -1,0 +1,35 @@
+--------- beginning of crash
+01-02 13:00:38.906  4987  4987 F libc    : Fatal signal 11 (SIGSEGV), code 2 (SEGV_ACCERR), fault addr 0x7bc79495a5f0 in tid 4987 (.dennys.skylive), pid 4987 (.dennys.skylive)
+01-02 13:00:39.270  5029  5029 F DEBUG   : *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** ***
+01-02 13:00:39.270  5029  5029 F DEBUG   : Build fingerprint: 'google/sdk_gphone_x86_64/generic_x86_64_arm64:11/RSR1.240422.006/12134477:userdebug/dev-keys'
+01-02 13:00:39.270  5029  5029 F DEBUG   : Revision: '0'
+01-02 13:00:39.270  5029  5029 F DEBUG   : ABI: 'x86_64'
+01-02 13:00:39.270  5029  5029 F DEBUG   : Timestamp: 2027-01-02 13:00:39+0000
+01-02 13:00:39.270  5029  5029 F DEBUG   : pid: 4987, tid: 4987, name: .dennys.skylive  >>> br.com.dennys.skylive <<<
+01-02 13:00:39.270  5029  5029 F DEBUG   : uid: 10167
+01-02 13:00:39.271  5029  5029 F DEBUG   : signal 11 (SIGSEGV), code 2 (SEGV_ACCERR), fault addr 0x7bc79495a5f0
+01-02 13:00:39.271  5029  5029 F DEBUG   :     rax 00007bc79495a5f0  rbx 00007bc79495a5f0  rcx 00007bc33d82fadf  rdx 00007bc854d777f0
+01-02 13:00:39.271  5029  5029 F DEBUG   :     r8  0000000000000139  r9  00007bc33c7c462c  r10 0000000000000000  r11 0000000000000206
+01-02 13:00:39.271  5029  5029 F DEBUG   :     r12 00007bc78ca70468  r13 00000000007bc33c  r14 0000000000000139  r15 00007bc33c7c462c
+01-02 13:00:39.271  5029  5029 F DEBUG   :     rdi 00007bc854d777f0  rsi 0000000000000139
+01-02 13:00:39.271  5029  5029 F DEBUG   :     rbp 00007bca2a76d050  rsp 00007ffd46c3f528  rip 00007bc79495a5f0
+01-02 13:00:39.842  5029  5029 F DEBUG   : backtrace:
+01-02 13:00:39.842  5029  5029 F DEBUG   :       #00 pc 00000000003fe5f0  /apex/com.android.art/lib64/libart.so!libart.so (offset 0x3fb000) (art::(anonymous namespace)::CheckJNI::DeleteLocalRef(_JNIEnv*, _jobject*)) (BuildId: 7fbaf2a1a3317bd634b00eb90e32291e)
+01-02 13:00:39.842  5029  5029 F DEBUG   :       #01 pc 000000000029db02  <anonymous:7bc33d592000>
+01-02 13:01:55.650  6204  6204 F libc    : Fatal signal 11 (SIGSEGV), code 2 (SEGV_ACCERR), fault addr 0x7bc79495a5f0 in tid 6204 (.dennys.skylive), pid 6204 (.dennys.skylive)
+01-02 13:01:55.777  6228  6228 F DEBUG   : *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** ***
+01-02 13:01:55.777  6228  6228 F DEBUG   : Build fingerprint: 'google/sdk_gphone_x86_64/generic_x86_64_arm64:11/RSR1.240422.006/12134477:userdebug/dev-keys'
+01-02 13:01:55.777  6228  6228 F DEBUG   : Revision: '0'
+01-02 13:01:55.777  6228  6228 F DEBUG   : ABI: 'x86_64'
+01-02 13:01:55.777  6228  6228 F DEBUG   : Timestamp: 2027-01-02 13:01:55+0000
+01-02 13:01:55.777  6228  6228 F DEBUG   : pid: 6204, tid: 6204, name: .dennys.skylive  >>> br.com.dennys.skylive <<<
+01-02 13:01:55.777  6228  6228 F DEBUG   : uid: 10167
+01-02 13:01:55.777  6228  6228 F DEBUG   : signal 11 (SIGSEGV), code 2 (SEGV_ACCERR), fault addr 0x7bc79495a5f0
+01-02 13:01:55.777  6228  6228 F DEBUG   :     rax 00007bc79495a5f0  rbx 00007bc79495a5f0  rcx 00007bc33d82fa92  rdx 00007bc854d777f0
+01-02 13:01:55.777  6228  6228 F DEBUG   :     r8  0000000000000139  r9  00007bc33790662c  r10 0000000000000000  r11 0000000000000206
+01-02 13:01:55.777  6228  6228 F DEBUG   :     r12 00007bc78ca70468  r13 00000000007bc337  r14 0000000000000139  r15 00007bc33790662c
+01-02 13:01:55.778  6228  6228 F DEBUG   :     rdi 00007bc854d777f0  rsi 0000000000000139
+01-02 13:01:55.778  6228  6228 F DEBUG   :     rbp 00007bca24fc5050  rsp 00007ffd46c3f528  rip 00007bc79495a5f0
+01-02 13:01:55.843  6228  6228 F DEBUG   : backtrace:
+01-02 13:01:55.843  6228  6228 F DEBUG   :       #00 pc 00000000003fe5f0  /apex/com.android.art/lib64/libart.so!libart.so (offset 0x3fb000) (art::(anonymous namespace)::CheckJNI::DeleteLocalRef(_JNIEnv*, _jobject*)) (BuildId: 7fbaf2a1a3317bd634b00eb90e32291e)
+01-02 13:01:55.843  6228  6228 F DEBUG   :       #01 pc 000000000029dab5  <anonymous:7bc33d592000>

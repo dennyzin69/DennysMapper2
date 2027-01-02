@@ -1,0 +1,24 @@
+01-02 13:02:13.531  6344  6344 I PROVA   : Live: Início para Servidor de teste (Outro) em Boa
+01-02 13:02:14.541  6344  6416 I PROVA   : [SendStatus(phase=CONNECTING, problem=null, kbps=0, delayMs=0, drops=0)]  
+01-02 13:02:15.541  6344  6416 I PROVA   : [SendStatus(phase=CONNECTING, problem=null, kbps=0, delayMs=0, drops=0)]  
+01-02 13:02:16.542  6344  6416 I PROVA   : [SendStatus(phase=CONNECTING, problem=null, kbps=0, delayMs=0, drops=0)]  
+01-02 13:02:16.638  6344  6414 I PROVA   : Live: Servidor de teste (Outro): no ar
+01-02 13:02:17.542  6344  6416 I PROVA   : [SendStatus(phase=LIVE, problem=null, kbps=0, delayMs=0, drops=0)]  
+01-02 13:02:18.543  6344  6416 I PROVA   : [SendStatus(phase=LIVE, problem=null, kbps=288, delayMs=0, drops=0)]  
+01-02 13:02:19.543  6344  6416 I PROVA   : [SendStatus(phase=LIVE, problem=null, kbps=213, delayMs=0, drops=0)]  
+01-02 13:02:20.543  6344  6416 I PROVA   : [SendStatus(phase=LIVE, problem=null, kbps=290, delayMs=0, drops=0)]  
+01-02 13:02:21.544  6344  6416 I PROVA   : [SendStatus(phase=LIVE, problem=null, kbps=205, delayMs=0, drops=0)]  
+01-02 13:02:22.544  6344  6416 I PROVA   : [SendStatus(phase=LIVE, problem=null, kbps=297, delayMs=0, drops=0)]  
+01-02 13:02:23.545  6344  6416 I PROVA   : [SendStatus(phase=LIVE, problem=null, kbps=216, delayMs=0, drops=0)]  
+01-02 13:02:24.545  6344  6416 I PROVA   : [SendStatus(phase=LIVE, problem=null, kbps=280, delayMs=0, drops=0)]  
+01-02 13:02:25.546  6344  6416 I PROVA   : [SendStatus(phase=LIVE, problem=null, kbps=213, delayMs=0, drops=0)]  
+01-02 13:02:26.546  6344  6416 I PROVA   : [SendStatus(phase=LIVE, problem=null, kbps=297, delayMs=0, drops=0)]  
+01-02 13:02:27.547  6344  6416 I PROVA   : [SendStatus(phase=LIVE, problem=null, kbps=213, delayMs=0, drops=0)]  
+01-02 13:02:28.547  6344  6416 I PROVA   : [SendStatus(phase=LIVE, problem=null, kbps=286, delayMs=0, drops=0)]  
+01-02 13:02:29.548  6344  6416 I PROVA   : [SendStatus(phase=LIVE, problem=null, kbps=213, delayMs=0, drops=0)]  
+01-02 13:02:30.548  6344  6416 I PROVA   : [SendStatus(phase=LIVE, problem=null, kbps=297, delayMs=0, drops=0)]  
+01-02 13:02:31.549  6344  6416 I PROVA   : [SendStatus(phase=LIVE, problem=null, kbps=200, delayMs=0, drops=0)]  
+01-02 13:02:32.549  6344  6416 I PROVA   : [SendStatus(phase=LIVE, problem=null, kbps=294, delayMs=0, drops=0)]  
+01-02 13:02:33.550  6344  6416 I PROVA   : [SendStatus(phase=LIVE, problem=null, kbps=215, delayMs=0, drops=0)]  
+01-02 13:02:33.550  6344  6416 I PROVA   : Live: Encerrada
+01-02 13:02:33.550  6344  6416 I PROVA   : fim
